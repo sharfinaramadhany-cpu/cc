@@ -1,0 +1,10 @@
+{
+  "produk": [
+    {"id": "umum-chat",  "dokter": "dr. Rudi Hartono",        "spes": "Dokter Umum",    "tipe": "Chat",  "durasi": "30 menit", "harga": 35000,  "status": "Sibuk"},
+    {"id": "umum-video", "dokter": "dr. Rudi Hartono",        "spes": "Dokter Umum",    "tipe": "Video", "durasi": "30 menit", "harga": 60000,  "status": "Sibuk"},
+    {"id": "pd-chat",    "dokter": "dr. Anita Wijaya, Sp.PD", "spes": "Penyakit Dalam", "tipe": "Chat",  "durasi": "30 menit", "harga": 75000,  "status": "Online"},
+    {"id": "pd-video",   "dokter": "dr. Anita Wijaya, Sp.PD", "spes": "Penyakit Dalam", "tipe": "Video", "durasi": "30 menit", "harga": 120000, "status": "Online"},
+    {"id": "anak-chat",  "dokter": "dr. Maya Lestari, Sp.A",  "spes": "Anak",           "tipe": "Chat",  "durasi": "30 menit", "harga": 65000,  "status": "Offline"},
+    {"id": "anak-video", "dokter": "dr. Maya Lestari, Sp.A",  "spes": "Anak",           "tipe": "Video", "durasi": "30 menit", "harga": 110000, "status": "Offline"}
+  ]
+}

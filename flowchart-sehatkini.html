@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Flowchart Arsitektur SehatKini</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#0d1117;font-family:'Segoe UI',Arial,sans-serif;padding:20px;}
+h1{text-align:center;color:#58a6ff;font-size:20px;margin-bottom:4px;}
+.sub{text-align:center;color:#8b949e;font-size:11px;margin-bottom:16px;}
+canvas{display:block;margin:0 auto;cursor:default;}
+.legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:14px 0;}
+.li{display:flex;align-items:center;gap:5px;font-size:11px;color:#c9d1d9;}
+.ld{width:14px;height:14px;border-radius:3px;}
+</style>
+</head>
+<body>
+<h1>🏥 Flowchart Arsitektur SehatKini</h1>
+<p class="sub">On-Premise · Docker Swarm · Subnet & IP · Aliran Data</p>
+<div class="legend">
+  <div class="li"><div class="ld" style="background:#1f6feb"></div>Load Balancer</div>
+  <div class="li"><div class="ld" style="background:#238636"></div>API Server</div>
+  <div class="li"><div class="ld" style="background:#d29922"></div>Redis Cache</div>
+  <div class="li"><div class="ld" style="background:#da3633"></div>DB Primary</div>
+  <div class="li"><div class="ld" style="background:#2ea043"></div>DB Replica/Shard</div>
+  <div class="li"><div class="ld" style="background:#8957e5"></div>CDN Edge</div>
+  <div class="li"><div class="ld" style="background:#26c6da"></div>Microservices</div>
+  <div class="li"><div class="ld" style="background:#9a76db"></div>Mobile/Client</div>
+</div>
+<canvas id="c"></canvas>
+<script>
+const W=1600,H=2600;
+const cv=document.getElementById('c');
+cv.width=W;cv.height=H;
+const ctx=cv.getContext('2d');
+
+// ── helpers ──────────────────────────────────────────────────────────
+function hex(c,a=1){
+  const r=parseInt(c.slice(1,3),16),g=parseInt(c.slice(3,5),16),b=parseInt(c.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function roundRect(x,y,w,h,r,fill,stroke,sw=1.5){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r);ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h);ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();
+  if(fill){ctx.fillStyle=fill;ctx.fill();}
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=sw;ctx.stroke();}
+}
+
+function zoneBg(x,y,w,h,r,fill,stroke,dash=[]){
+  ctx.save();ctx.setLineDash(dash);
+  roundRect(x,y,w,h,r,fill,stroke,2);
+  ctx.restore();
+}
+
+function label(txt,x,y,size=11,color='#e6edf3',align='center',bold=false){
+  ctx.save();
+  ctx.font=(bold?'bold ':'')+size+'px Segoe UI,Arial,sans-serif';
+  ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='middle';
+  ctx.fillText(txt,x,y);ctx.restore();
+}
+
+function mlabel(lines,cx,cy,size=10.5,color='#c9d1d9',lh=16){
+  lines.forEach((l,i)=>label(l,cx,cy+(i-(lines.length-1)/2)*lh,size,color));
+}
+
+// arrow: from (x1,y1) to (x2,y2)
+function arrow(x1,y1,x2,y2,color='#58a6ff',dash=[],label_txt='',lw=2){
+  ctx.save();ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.lineWidth=lw;
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+  // arrowhead
+  const ang=Math.atan2(y2-y1,x2-x1);
+  ctx.fillStyle=color;ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(x2,y2);
+  ctx.lineTo(x2-11*Math.cos(ang-0.4),y2-11*Math.sin(ang-0.4));
+  ctx.lineTo(x2-11*Math.cos(ang+0.4),y2-11*Math.sin(ang+0.4));
+  ctx.closePath();ctx.fill();
+  if(label_txt){
+    const mx=(x1+x2)/2,my=(y1+y2)/2;
+    ctx.fillStyle='#0d1117';roundRect(mx-40,my-9,80,18,4,'#0d1117',null);
+    label(label_txt,mx,my,9,'#ffa657','center');
+  }
+  ctx.restore();
+}
+
+function biArrow(x1,y1,x2,y2,color='#8b949e',txt=''){
+  arrow(x1,y1,x2,y2,color,[],txt);
+  arrow(x2,y2,x1,y1,color,[]);
+}
+
+// badge pill
+function badge(txt,x,y,bg,fg){
+  ctx.save();
+  ctx.font='bold 9px Segoe UI,Arial,sans-serif';
+  const tw=ctx.measureText(txt).width+12;
+  roundRect(x-tw/2,y-7,tw,14,7,bg,null);
+  ctx.fillStyle=fg;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(txt,x,y);ctx.restore();
+}
+
+// node box
+function node(x,y,w,h,title,lines,iconColor,borderColor,extra){
+  roundRect(x,y,w,h,8,hex(iconColor,0.12),borderColor,2);
+  // title bar
+  roundRect(x,y,w,22,8,hex(borderColor,0.35),null);
+  // only top corners for title
+  roundRect(x,y+10,w,12,0,hex(borderColor,0.35),null);
+  label(title,x+w/2,y+12,11,'#e6edf3','center',true);
+  lines.forEach((l,i)=>{
+    const color=l.startsWith('IP:')?'#79c0ff':l.startsWith('Port:')?'#ffa657':l.startsWith('RAM:')?'#56d364':l.startsWith('CPU:')?'#f78166':'#c9d1d9';
+    label(l.replace(/^(IP:|Port:|RAM:|CPU:)/,''),x+w/2,y+30+i*14,10,color);
+  });
+  if(extra) extra();
+}
+
+// ══════════════════════════════════════════════════════
+// BACKGROUND ZONES
+// ══════════════════════════════════════════════════════
+ctx.fillStyle='#0d1117';ctx.fillRect(0,0,W,H);
+
+// Zone labels config
+const zones=[
+  {x:20,y:20,w:W-40,h:170,color:'#9a76db',label:'📱 LAYER 0 — CLIENT (192.168.1.0/24)'},
+  {x:20,y:210,w:W-40,h:160,color:'#8957e5',label:'🌐 LAYER 1 — CDN EDGE (172.23.0.0/24)',dash:[8,4]},
+  {x:20,y:390,w:W-40,h:160,color:'#1f6feb',label:'⚖️ LAYER 2 — LOAD BALANCER / SWARM INGRESS (10.0.0.0/24)'},
+  {x:20,y:570,w:W-40,h:200,color:'#238636',label:'⚙️ LAYER 3 — API SERVER × N REPLIKA (10.0.0.10–19)'},
+  {x:20,y:790,w:W-40,h:150,color:'#d29922',label:'⚡ LAYER 4 — REDIS CACHE (10.0.0.6 | 172.20.0.5)'},
+  {x:20,y:960,w:W-40,h:380,color:'#da3633',label:'🗃️ LAYER 5 — DATABASE PRIMARY + REPLICA BACKUP (172.20.0.0/24)'},
+  {x:20,y:1360,w:W-40,h:330,color:'#2ea043',label:'🔪 LAYER 5b — DATABASE SHARDING 4 PARTISI (172.24.0.0/24)',dash:[6,4]},
+  {x:20,y:1710,w:W-40,h:290,color:'#26c6da',label:'🔧 LAYER 6 — MICROSERVICES (172.21–22.0.0/24)',dash:[6,4]},
+  {x:20,y:2020,w:W-40,h:550,color:'#58a6ff',label:'📊 ALIRAN DATA — RINGKASAN WEEKLY DEMO'},
+];
+
+zones.forEach(z=>{
+  zoneBg(z.x,z.y,z.w,z.h,12,hex(z.color,0.06),z.color,z.dash||[]);
+  // zone title pill
+  ctx.save();
+  ctx.font='bold 12px Segoe UI,Arial,sans-serif';
+  const tw=ctx.measureText(z.label).width+20;
+  roundRect(z.x+14,z.y-11,tw,22,11,hex(z.color,0.9),null);
+  ctx.fillStyle='#ffffff';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText(z.label,z.x+24,z.y+1);
+  ctx.restore();
+});
+
+// ══════════════════════════════════════════════════════
+// LAYER 0 — CLIENT
+// ══════════════════════════════════════════════════════
+node(60,38,220,140,'📱 Mobile App (Expo Go)',
+  ['IP: 192.168.1.x (HP fisik)','Target: 192.168.1.10:3001','Expo/React Native','Auth login → JWT token'],'#9a76db','#9a76db');
+
+node(320,38,220,140,'🖥️ k6 Load Tester',
+  ['IP: 192.168.1.10 (manager)','1 → 1000 Virtual Users','loadtest.js / ramp / cache / shard','HTTP GET/POST :3001'],'#9a76db','#58a6ff');
+
+node(580,38,220,140,'💻 Browser / curl',
+  ['IP: 192.168.1.x','GET /health','GET /api/shard-stats','GET /api/ringkasan'],'#9a76db','#30363d');
+
+// swarm nodes
+node(850,38,220,140,'🖥️ Swarm Node 1 — Manager',
+  ['IP: 192.168.1.10','docker swarm init','Jalankan: docker stack deploy','Ingress VIP: 10.0.0.2'],'#1f6feb','#1f6feb');
+
+node(1100,38,220,140,'🖥️ Swarm Node 2 — Worker',
+  ['IP: 192.168.1.11','docker swarm join','Container API replika','Minggu 1: dimatikan paksa'],'#1f6feb','#388bfd');
+
+node(1350,38,220,140,'🖥️ Swarm Node 3 — Worker',
+  ['IP: 192.168.1.12','docker swarm join','Container API replika','Failover target saat Node2 mati'],'#1f6feb','#388bfd');
+
+// ══════════════════════════════════════════════════════
+// LAYER 1 — CDN EDGE
+// ══════════════════════════════════════════════════════
+node(60,228,340,130,'⚡ Nginx Edge Cache (CDN Lokal)',
+  ['IP: 172.23.0.2 | host: :8081','proxy_cache_path /var/cache/nginx/cdn','RAM cache: 200 MB (tmpfs), TTL 1 jam','X-Cache-Status: HIT / MISS','1 req ke origin saat cache stampede'],'#8957e5','#8957e5');
+
+node(440,228,300,130,'🗄️ Origin Server (Nginx Static)',
+  ['IP: 172.23.0.3 | host: :9001','File statis: foto dokter, banner (5 MB)','Hanya dilayani jika CDN MISS','I/O ≈ 0 saat 1000 VU cache HIT'],'#2ea043','#2ea043');
+
+// ══════════════════════════════════════════════════════
+// LAYER 2 — LOAD BALANCER
+// ══════════════════════════════════════════════════════
+node(60,408,380,130,'🔀 Nginx Load Balancer',
+  ['IP: 10.0.0.2 | host: 192.168.1.10:3001','upstream api_backend { server api:3000 }','Strategy: Round Robin','RAM: 64 MB | CPU: 0.5 core','proxy_set_header X-Real-IP'],'#1f6feb','#1f6feb');
+
+node(480,408,420,130,'🐝 Docker Swarm Ingress',
+  ['Overlay network: sehatkini-net (10.0.0.0/24)','Port mode: host :3001','Rolling update: parallelism=1, delay=10s','Restart: on-failure max 3x','Failover: reschedule container otomatis'],'#1f6feb','#388bfd');
+
+node(940,408,340,130,'📈 autoscale.ps1',
+  ['Baca: docker stats CPU setiap 5s','CPU > 50% → scale UP +2 replika','CPU < 20% → scale DOWN -1 replika','Min: 1 | Max: 10 replika','docker compose up --scale api=N'],'#d29922','#d29922');
+
+// ══════════════════════════════════════════════════════
+// LAYER 3 — API SERVER
+// ══════════════════════════════════════════════════════
+node(60,590,460,170,'⚙️ API Container × N Replika (Node.js/Express)',
+  ['IP: 10.0.0.10–19 | port: 3000 (internal)','build: ./api | image: syakilaa/sehatkini-api:latest','JWT HS256 (12 jam) | bcrypt verify','Rate limit: 8 req/mnt/IP via Redis shared','Endpoints: /health /auth/login /api/:r','Roles: admin | dokter | pasien'],'#238636','#238636');
+
+node(560,590,280,170,'🔒 Auth Middleware',
+  ['POST /auth/login → crypt verify','Bearer token → HMAC-SHA256','Rate limit shared di Redis','403/401 jika gagal','pasien_id scope untuk akses data'],'#238636','#2ea043');
+
+node(880,590,280,170,'📊 Cache Middleware (dalam API)',
+  ['cacheGet(key) → Redis GET','cacheSet(key,data,TTL)','cacheDel(pattern) setelah write','X-Cache: HIT / MISS / BYPASS','?fresh=1 → bypass cache (baca primary)'],'#238636','#d29922');
+
+node(1200,590,330,170,'🔪 Shard Router (dalam API)',
+  ['SHARD_COUNT=4 (env)','shardOf(pasien_id): hex[0:8] % 4','shardTable(table, pasien_id)','→ konsultasi_shard_N','→ rekam_medis_shard_N','Log: [shard] INSERT → shard_N'],'#238636','#2ea043');
+
+// ══════════════════════════════════════════════════════
+// LAYER 4 — REDIS CACHE
+// ══════════════════════════════════════════════════════
+node(60,808,380,120,'🔴 Redis 7 Alpine',
+  ['IP: 10.0.0.6 | port: 6379 (scale)','172.24.0.4 | port: 6380 (shard)','maxmemory 64–128 MB | policy: allkeys-lru','Keys: list:*:*, ringkasan, konsultasi-detail','Rate limit: ratelimit:login:{ip}'],'#d29922','#d29922');
+
+node(480,808,380,120,'💡 Cache Strategy',
+  ['Tahap 1 (bypass): REDIS_URL kosong','  → semua query langsung ke DB','  → DB CPU mencapai 100%','Tahap 2 (aktif): --profile cache up','  → DB CPU ≈ 0–2% | resp < 50ms'],'#d29922','#ffa657');
+
+node(900,808,380,120,'🔗 Redis Shared State (Autoscale)',
+  ['Stateless rate-limit: shared antar replika','login counter: Redis INCR + EXPIRE','Tanpa Redis: fallback Map in-memory','  (tidak sinkron antar replika)','Wajib ada untuk scale ≥ 2 replika'],'#d29922','#d29922');
+
+// ══════════════════════════════════════════════════════
+// LAYER 5 — DATABASE
+// ══════════════════════════════════════════════════════
+node(50,978,460,160,'🔴 PostgreSQL 16 PRIMARY',
+  ['IP: 172.20.0.2 | host: :5434','sehatkini-db-primary','wal_level=replica | max_wal_senders=5','wal_keep_size=128MB | sync_commit=on','Tables: pasien,dokter,konsultasi,rekam_medis','Volume: dbdata_primary | RAM: 512MB'],'#da3633','#da3633');
+
+node(560,978,460,160,'🟢 PostgreSQL 16 REPLICA (Server Backup)',
+  ['IP: 172.20.0.3 | host: :5435','sehatkini-db-replica (Hot Standby)','pg_basebackup dari primary saat boot','hot_standby=on → READ-ONLY queries','WAL streaming: replikator@primary:5432','Failover: primary mati → replica baca jalan'],'#2ea043','#2ea043');
+
+node(1070,978,210,160,'📡 Replica Monitor',
+  ['Cek setiap 15 detik:','pg_stat_replication','sent_lsn vs replay_lsn','replication_lag (bytes)','COUNT(*) pasien di replica','Profile: monitor'],'#8957e5','#8957e5');
+
+node(1320,978,230,160,'🔧 replica-init.sh',
+  ['CREATE ROLE replikator','REPLICATION LOGIN','PASSWORD replikasi_rahasia','pg_hba: host replication','  replikator 0.0.0.0/0','  scram-sha-256'],'#da3633','#30363d');
+
+// ══════════════════════════════════════════════════════
+// LAYER 5b — SHARDING
+// ══════════════════════════════════════════════════════
+node(50,1378,220,140,'🟩 konsultasi_shard_0',
+  ['HASH(pasien_id) % 4 == 0','~25% data konsultasi','+ rekam_medis_shard_0','INSERT langsung ke partisi','EXPLAIN: partition pruning'],'#2ea043','#2ea043');
+
+node(300,1378,220,140,'🟩 konsultasi_shard_1',
+  ['HASH(pasien_id) % 4 == 1','~25% data konsultasi','+ rekam_medis_shard_1','Query planner prune scan','View: v_shard_stats'],'#2ea043','#2ea043');
+
+node(550,1378,220,140,'🟩 konsultasi_shard_2',
+  ['HASH(pasien_id) % 4 == 2','~25% data konsultasi','+ rekam_medis_shard_2','db-shard :5433 (host)','SHARD_COUNT=4 (env)'],'#2ea043','#2ea043');
+
+node(800,1378,220,140,'🟩 konsultasi_shard_3',
+  ['HASH(pasien_id) % 4 == 3','~25% data konsultasi','+ rekam_medis_shard_3','IP: 172.24.0.2','API shard: :3002'],'#2ea043','#2ea043');
+
+node(1070,1378,230,140,'📊 Shard Monitor',
+  ['Profile: monitor','SELECT * FROM v_shard_stats','ORDER BY tabel, shard','Interval: 30 detik','Tampilkan distribusi %'],'#8957e5','#8957e5');
+
+node(1340,1378,220,140,'📋 Shard DB Schema',
+  ['PostgreSQL HASH partition','Tabel: konsultasi (parent)','  → 4 partisi HASH','Tabel: rekam_medis (parent)','  → 4 partisi HASH'],'#2ea043','#30363d');
+
+// parent shard node
+node(50,1548,520,120,'🗄️ PostgreSQL 16 (db-shard) — Semua Partisi dalam 1 Container',
+  ['IP: 172.24.0.2 | host: :5433','Volume: dbdata_shard','RAM: 512MB | CPU: 1.0 core','Redis shard: 172.24.0.4 :6380 | CACHE_TTL=60'],'#2ea043','#2ea043');
+
+// ══════════════════════════════════════════════════════
+// LAYER 6 — MICROSERVICES
+// ══════════════════════════════════════════════════════
+node(60,1728,440,150,'🛍️ frontend_katalog (Nginx)',
+  ['IP: 172.21.0.2 | host: :8080','Serve: index.html + katalog.json','Networks: public_net + internal_net','1000 VU → katalog tetap hidup','Degradasi anggun: tombol abu-abu','RAM: 256MB | CPU: 1.0 core'],'#26c6da','#26c6da');
+
+node(560,1728,440,150,'💳 backend_pembayaran (Node.js)',
+  ['IP: 172.22.0.3 (internal_net only)','Tidak ada port ke luar (isolasi)','Networks: internal_net saja','restart: "no" (tetap mati saat demo)','Simulasi: docker stop backend_pembayaran','RAM: 128MB | CPU: 0.5 core'],'#26c6da','#da3633');
+
+node(1060,1728,480,150,'💥 Partial Failure Simulation',
+  ['1000 VU → frontend_katalog (tetap hidup)','frontend fetch() ke backend → gagal/timeout','UI: tampilkan pesan "Sistem gangguan"','Tidak ada error 500 ke user (graceful degrade)','Prinsip: single service failure ≠ total failure','Demo: Minggu 4'],'#26c6da','#ffa657');
+
+// ══════════════════════════════════════════════════════
+// LAYER 7 — WEEKLY FLOW TABLE
+// ══════════════════════════════════════════════════════
+const weeks=[
+  {y:2060,c:'#1f6feb',w:'Minggu 1 — Disaster Recovery',flow:'k6 500VU → Nginx → API ×3 Swarm → DB Primary',act:'Cabut Node 2 → Swarm reschedule container ke Node 1/3',ok:'500 VU terlayani, docker service ps tampilkan container pindah'},
+  {y:2140,c:'#d29922',w:'Minggu 2 — Auto Scaling',flow:'k6 1→1000VU → Nginx → API ×1 (overload) → autoscale.ps1',act:'scale api=1 → crash → scale api=10 | CPU>50%→+2 replika',ok:'Response Time turun drastis saat replika=10'},
+  {y:2220,c:'#da3633',w:'Minggu 3 — Docker Isolation',flow:'k6 1000VU brutal → API (CPU mentok 50%, MEM ≤256MB)',act:'docker stats → lihat cgroups limit aktif',ok:'Host OS tidak hang, CPU container ≤ 50% (limit 0.5 core)'},
+  {y:2300,c:'#26c6da',w:'Minggu 4 — Microservices Partial Failure',flow:'k6 1000VU → frontend_katalog :8080 → fetch() backend_pembayaran',act:'docker stop backend_pembayaran saat load test berjalan',ok:'Katalog tetap hidup, tombol Beli abu-abu (tidak 500 error)'},
+  {y:2380,c:'#ffa657',w:'Minggu 5 — Redis Caching A/B Test',flow:'Tahap1: 1000VU → API → DB langsung (DB CPU 100%) | Tahap2: → Redis HIT',act:'docker compose --profile cache up → aktifkan Redis',ok:'DB CPU ≈ 0–2%, response < 50ms, X-Cache: HIT'},
+  {y:2460,c:'#8957e5',w:'Minggu 6 — CDN Edge + Sharding',flow:'CDN: 1000VU GET /media/* → Edge :8081 (HIT dari RAM) | MISS → Origin',act:'Shard: SHARD_COUNT=4, loadtest-shard.js, cek v_shard_stats',ok:'Origin I/O≈0 saat HIT | 4 shard distribusi merata ~25%'},
+];
+
+weeks.forEach(wk=>{
+  roundRect(50,wk.y,W-100,68,8,hex(wk.c,0.1),wk.c,1.5);
+  // week label
+  ctx.save();
+  ctx.font='bold 11.5px Segoe UI,Arial,sans-serif';
+  const tw=ctx.measureText(wk.w).width+16;
+  roundRect(60,wk.y+6,tw,20,10,hex(wk.c,0.8),null);
+  ctx.fillStyle='#fff';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText(wk.w,68,wk.y+16);ctx.restore();
+  label('Aliran: '+wk.flow,70,wk.y+36,10,'#c9d1d9','left');
+  label('Aksi: '+wk.act,70,wk.y+50,10,'#ffa657','left');
+  label('✅ '+wk.ok,70,wk.y+63,10,'#56d364','left');
+});
+
+// RAM BUDGET BAR
+const ramY=2555;
+roundRect(50,ramY,W-100,30,8,hex('#1f6feb',0.1),'#1f6feb',1.5);
+label('💾 RAM Budget (Worst Case 10 API replika):  OS+Docker ≈2000MB  |  PG Primary 512MB  |  PG Replica 256MB  |  API ×10 = 2560MB  |  Nginx 64MB  |  Redis 96MB  |  Buffer ~300MB  →  TOTAL ≈ 5788MB  ✅ < 7.3GB',W/2,ramY+15,10.5,'#56d364');
+
+// ══════════════════════════════════════════════════════
+// ARROWS — Aliran Data Utama
+// ══════════════════════════════════════════════════════
+
+// CLIENT → CDN Edge (aset media)
+arrow(230,178,230,228,'#8957e5',[],'GET /media/*');
+
+// CLIENT → LB (API request)
+arrow(430,178,430,408,'#9a76db',[],'HTTP :3001');
+
+// k6 → LB
+arrow(430,108,430,160,'#58a6ff',[],''  );
+
+// CDN MISS → Origin
+arrow(400,293,440,293,'#2ea043',[],'MISS→fetch');
+
+// LB → API
+arrow(300,538,300,590,'#1f6feb',[],'proxy_pass :3000');
+arrow(700,538,700,590,'#388bfd',[],'Round Robin');
+
+// autoscale → API replicas
+arrow(1110,473,880,620,'#d29922',[5,3],'scale api=N');
+
+// API → Redis
+arrow(300,760,300,808,'#d29922',[],'redis GET/SET');
+arrow(700,760,700,808,'#d29922',[],'rate limit');
+
+// API → DB Primary (WRITE)
+arrow(280,760,280,978,'#da3633',[4,3],'WRITE');
+// API → DB Replica (READ)
+arrow(730,760,730,978,'#2ea043',[4,3],'READ');
+
+// API → Shard
+arrow(1360,760,1360,1548,'#2ea043',[4,3],'INSERT shard_N');
+
+// Primary → WAL → Replica
+const walY=1058;
+arrow(510,walY,560,walY,'#d29922',[],'WAL stream');
+// bidirectional WAL indicator
+ctx.save();ctx.font='bold 10px Segoe UI';ctx.fillStyle='#d29922';
+ctx.textAlign='center';ctx.textBaseline='middle';
+ctx.fillText('⟹ WAL Streaming',515,walY-10);ctx.restore();
+
+// Replica Monitor → Primary
+arrow(1070,1058,1020+460,1058,'#8957e5',[3,3],'pg_stat_replication');
+
+// DB Shard vertical
+arrow(300,1518,300,1548,'#2ea043',[],'shard_1');
+arrow(660,1518,660,1548,'#2ea043',[],'shard_2,3');
+
+// Microservices internal
+arrow(500,1803,560,1803,'#26c6da',[],'fetch() internal');
+// failure arrow
+ctx.save();ctx.setLineDash([5,4]);ctx.strokeStyle='#da3633';ctx.lineWidth=2;
+ctx.beginPath();ctx.moveTo(780,1803);ctx.lineTo(830,1803);ctx.stroke();
+ctx.setLineDash([]);
+ctx.fillStyle='#da3633';
+ctx.beginPath();ctx.moveTo(830,1803);ctx.lineTo(819,1797);ctx.lineTo(819,1809);ctx.closePath();ctx.fill();
+ctx.restore();
+label('✗ MATI',845,1803,10,'#da3633');
+
+// ── vertical main flow arrow (left spine) ──────────────────
+const spineX=28;
+const segments=[
+  {y1:190,y2:210,c:'#8957e5',t:''},
+  {y1:370,y2:390,c:'#1f6feb',t:''},
+  {y1:550,y2:570,c:'#238636',t:''},
+  {y1:770,y2:790,c:'#d29922',t:''},
+  {y1:940,y2:960,c:'#da3633',t:''},
+  {y1:1340,y2:1360,c:'#2ea043',t:''},
+  {y1:1690,y2:1710,c:'#26c6da',t:''},
+];
+segments.forEach(s=>{
+  ctx.save();
+  ctx.strokeStyle=s.c;ctx.lineWidth=3;ctx.setLineDash([]);
+  ctx.beginPath();ctx.moveTo(spineX,s.y1);ctx.lineTo(spineX,s.y2);ctx.stroke();
+  ctx.fillStyle=s.c;
+  ctx.beginPath();ctx.moveTo(spineX,s.y2);ctx.lineTo(spineX-5,s.y2-9);ctx.lineTo(spineX+5,s.y2-9);ctx.closePath();ctx.fill();
+  ctx.restore();
+});
+
+// ══════════════════════════════════════════════════════
+// DECISION DIAMONDS — Cache HIT/MISS & Shard routing
+// ══════════════════════════════════════════════════════
+function diamond(cx,cy,w,h,fill,stroke,txt,sub){
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx,cy-h/2);ctx.lineTo(cx+w/2,cy);
+  ctx.lineTo(cx,cy+h/2);ctx.lineTo(cx-w/2,cy);ctx.closePath();
+  ctx.fillStyle=fill;ctx.fill();
+  ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke();
+  label(txt,cx,cy-6,10,'#e6edf3','center',true);
+  label(sub,cx,cy+8,9,'#c9d1d9','center');
+  ctx.restore();
+}
+
+// Cache decision (between Redis and DB)
+diamond(W/2,870,180,60,hex('#d29922',0.2),'#d29922','Redis HIT?','cacheGet(key)');
+// HIT arrow →
+arrow(W/2+90,870,W/2+90+80,870,'#56d364',[],'HIT → Client');
+label('YES',W/2+110,858,9,'#56d364');
+// MISS arrow ↓
+arrow(W/2,900,W/2,978,'#da3633',[],'MISS → DB');
+label('NO',W/2+8,940,9,'#da3633');
+
+// Shard decision
+diamond(1100,1310,180,60,hex('#2ea043',0.2),'#2ea043','Shard aktif?','SHARD_COUNT>0');
+arrow(1100+90,1310,1350,1378,'#2ea043',[],'YES → shard_N');
+label('YES',1200,1300,9,'#2ea043');
+arrow(1100,1340,1100,1548,'#8b949e',[],'NO → konsultasi');
+label('NO',1112,1440,9,'#8b949e');
+
+// ── Node failure indicator (Minggu 1) ───────────────────────
+ctx.save();
+ctx.strokeStyle='#da3633';ctx.lineWidth=2;ctx.setLineDash([6,3]);
+roundRect(1092,30,240,152,8,hex('#da3633',0.08),'#da3633',2);
+ctx.restore();
+// X mark on Node 2
+ctx.save();ctx.strokeStyle='#da3633';ctx.lineWidth=3;ctx.setLineDash([]);
+ctx.beginPath();ctx.moveTo(1105,38);ctx.lineTo(1125,54);ctx.stroke();
+ctx.beginPath();ctx.moveTo(1125,38);ctx.lineTo(1105,54);ctx.stroke();
+ctx.restore();
+label('⚠️ Dimatikan (Minggu 1)',1210,52,9,'#da3633');
+// reschedule arrow from Node 2 → Node 3
+arrow(1210,108,1460,108,'#da3633',[5,4],'reschedule →');
+
+// ── Swarm manager constraint arrow ─────────────────────────
+arrow(960,178,780,978,'#1f6feb',[4,3],'DB → Manager only');
+
+// ── API reads from Replica label ───────────────────────────
+ctx.save();
+ctx.font='italic 10px Segoe UI';ctx.fillStyle='#2ea043';
+ctx.textAlign='center';ctx.textBaseline='middle';
+ctx.fillText('replica pool: DATABASE_REPLICA_URL',790,955);
+ctx.restore();
+
+// ── Write to Primary label ──────────────────────────────────
+ctx.save();
+ctx.font='italic 10px Segoe UI';ctx.fillStyle='#da3633';
+ctx.textAlign='center';ctx.textBaseline='middle';
+ctx.fillText('primary: DATABASE_URL',290,955);
+ctx.restore();
+
+// ══════════════════════════════════════════════════════
+// FOOTER
+// ══════════════════════════════════════════════════════
+label('SehatKini Architecture Flowchart — On-Premise Docker Swarm | 100% Lokal, No Cloud | Dibuat dari source files',W/2,H-10,10,'#30363d');
+
+</script>
+
+<!-- zoom / scroll controls -->
+<div style="text-align:center;margin-top:12px;color:#8b949e;font-size:11px;">
+  Scroll untuk melihat seluruh flowchart (tinggi ~2600px) &nbsp;|&nbsp;
+  <button onclick="zoom(1.15)" style="background:#21262d;color:#c9d1d9;border:1px solid #30363d;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:11px">🔍 Zoom In</button>
+  <button onclick="zoom(0.87)" style="background:#21262d;color:#c9d1d9;border:1px solid #30363d;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:11px">🔎 Zoom Out</button>
+  <button onclick="resetZoom()" style="background:#21262d;color:#c9d1d9;border:1px solid #30363d;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:11px">↺ Reset</button>
+</div>
+<script>
+let scale=1;
+function zoom(f){
+  scale*=f;
+  cv.style.transform='scale('+scale+')';
+  cv.style.transformOrigin='top center';
+}
+function resetZoom(){scale=1;cv.style.transform='scale(1)';}
+</script>
+</body>
+</html>

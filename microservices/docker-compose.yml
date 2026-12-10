@@ -1,0 +1,33 @@
+# Minggu 4 - Microservices (Partial Failure Simulation)
+# Jalankan dari folder ini:  docker compose up -d --build
+# Katalog:                   http://localhost:8080
+# Hentikan semua:            docker compose down
+name: sehatkini-microservices
+
+services:
+  frontend_katalog:
+    build: ./frontend_katalog
+    container_name: frontend_katalog
+    ports: ["8080:80"]
+    networks: [public_net, internal_net]
+    restart: unless-stopped
+    # Sengaja TANPA depends_on ke backend_pembayaran: frontend harus bisa hidup sendiri.
+    deploy:
+      resources:
+        limits: { cpus: '1.0', memory: 256M }
+
+  backend_pembayaran:
+    build: ./backend_pembayaran
+    container_name: backend_pembayaran
+    networks: [internal_net]          # tidak ada port ke luar: hanya frontend yang bisa menghubungi
+    # "no" agar setelah docker stop/kill layanan benar-benar tetap mati selama demo.
+    # Untuk produksi ganti ke: unless-stopped
+    restart: "no"
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 128M }
+
+networks:
+  public_net: {}
+  internal_net:
+    internal: true                    # tidak punya akses keluar ke internet

@@ -1,0 +1,67 @@
+name: sehatkini-cdn
+
+# =====================================================================
+# SehatKini CDN — Minggu 6
+# Arsitektur: Edge Proxy Cache (Nginx) di depan Origin Server
+#
+# Origin menyimpan aset statis NYATA SehatKini:
+#   /media/foto/dr-*.jpg      → foto profil dokter (~150 KB)
+#   /media/banner/beranda.jpg → banner beranda (~500 KB)
+#   /media/icon/sehatkini-logo.png → ikon aplikasi (~20 KB)
+#
+# Proses bisnis yang terhubung:
+#   Pasien/dokter buka aplikasi → app minta foto profil dokter
+#   → GET /media/foto/dr-anita-wijaya.jpg
+#   → Edge CDN cek cache: HIT (dari RAM, <5ms) atau MISS (dari origin)
+#   → Foto tampil di halaman Daftar Dokter & Konsultasi SehatKini
+#
+# Jalankan:
+#   docker compose -f cdn-edge/docker-compose.yml up --build -d
+#
+# Load test Tahap 1 (langsung ke origin):
+#   node cdn-edge/loadtest-cdn.js
+#   (atau: BASE_URL=http://localhost:8081 node cdn-edge/loadtest-cdn.js)
+#
+# Load test Tahap 2 (melalui edge/CDN):
+#   BASE_URL=http://localhost:8080 node cdn-edge/loadtest-cdn.js
+#
+# Reset:
+#   docker compose -f cdn-edge/docker-compose.yml down -v
+# =====================================================================
+
+services:
+  # ── Origin Server: menyimpan aset statis SehatKini ───────────────
+  origin:
+    build: ./origin
+    container_name: origin_server
+    ports:
+      - "8081:80"           # dapat diakses langsung untuk Tahap 1 (bypass CDN)
+    networks: [cdn_net]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  # ── Edge CDN: Nginx Proxy Cache di depan origin ───────────────────
+  edge:
+    image: nginx:1.27-alpine
+    container_name: edge_proxy
+    ports:
+      - "8080:80"           # titik masuk CDN untuk aplikasi SehatKini
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /var/cache/nginx/cdn:size=256m,mode=1777   # cache di RAM
+    depends_on:
+      origin:
+        condition: service_healthy
+    networks: [cdn_net]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+networks:
+  cdn_net:

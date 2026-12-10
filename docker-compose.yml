@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:16
+    container_name: db_master
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sehatkini
+    ports: ["5432:5432"]
+    command: >
+      postgres
+      -c wal_level=replica
+      -c max_wal_senders=10
+      -c max_replication_slots=10
+      -c hot_standby=on
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./database/sehatkini.sql:/docker-entrypoint-initdb.d/01-sehatkini.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sehatkini"]
+      interval: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
+
+  api:
+    build: ./api
+    container_name: worker_1
+    ports: ["3001:3000"]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/sehatkini
+      JWT_SECRET: ganti-dengan-rahasia-acak-yang-panjang
+    depends_on:
+      db: { condition: service_healthy }
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
+
+  nginx:
+    image: nginx:alpine
+    container_name: load_balancer
+    ports: ["80:80"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
+
+volumes:
+  dbdata:

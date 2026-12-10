@@ -1,0 +1,400 @@
+# =====================================================================
+# SERVER 2 — BACKUP (SIAGA)
+# Laptop B: Intel Pentium 6405U | RAM 8GB | SSD 512GB
+# VM      : 2 vCPU | 4016 MB RAM | 60 GB disk
+# Total batas container: 1.9 vCPU | 2384 MB RAM
+#
+# Server 2 adalah SALINAN LENGKAP Server 1:
+#   - Susunan container SAMA PERSIS dengan Server 1
+#   - Data DB disinkronkan real-time lewat WAL streaming dari Server 1
+#   - Redis disinkronkan lewat AOF yang direplikasi dari Server 1
+#   - Saat Server 1 mati, Keepalived pindahkan VIP ke Server 2 otomatis
+#
+# Jalankan:
+#   docker compose -f docker-compose.server2.yml up -d --build
+#
+# PENTING: Server 1 harus sudah jalan dan DB primary sudah healthy
+# sebelum Server 2 dijalankan (db-replica butuh pg_basebackup dari Server 1)
+# =====================================================================
+
+name: sehatkini-server2
+
+services:
+
+  # ── FIREWALL + HTTPS (identik dengan Server 1) ───────────────────
+  firewall:
+    image: nginx:alpine
+    container_name: s2-firewall
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/firewall.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - loadbalancer
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 32M
+    networks:
+      - frontend-net
+
+  # ── CDN EDGE CACHE (identik dengan Server 1) ─────────────────────
+  cdn-edge:
+    image: nginx:alpine
+    container_name: s2-cdn-edge
+    volumes:
+      - ./nginx/cdn.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /var/cache/nginx/cdn:size=128m,mode=1777
+    depends_on:
+      - origin-statis
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 128M
+    networks:
+      - frontend-net
+
+  # ── ORIGIN STATIS (identik dengan Server 1) ──────────────────────
+  origin-statis:
+    image: nginx:alpine
+    container_name: s2-origin
+    volumes:
+      - ./static:/usr/share/nginx/html:ro
+      - ./nginx/origin.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 32M
+    networks:
+      - frontend-net
+
+  # ── LOAD BALANCER (identik dengan Server 1) ──────────────────────
+  loadbalancer:
+    image: nginx:alpine
+    container_name: s2-lb
+    volumes:
+      - ./nginx/lb.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - worker1
+      - worker2
+      - worker3
+      - worker4
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 48M
+    networks:
+      - frontend-net
+      - backend-net
+
+  # ── WORKER 1 — konek ke db-replica (baca) dan db di Server 1 (tulis) ──
+  worker1:
+    build:
+      context: ../api
+    container_name: s2-worker1
+    environment:
+      # Tulis ke Server 1 Primary via LAN
+      DATABASE_URL: postgres://postgres:postgres@192.168.137.250:5433/sehatkini
+      # Baca dari replica lokal di Server 2
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-replica:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-replica:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── WORKER 2 ─────────────────────────────────────────────────────
+  worker2:
+    build:
+      context: ../api
+    container_name: s2-worker2
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@192.168.137.250:5433/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-replica:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-replica:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── WORKER 3 ─────────────────────────────────────────────────────
+  worker3:
+    build:
+      context: ../api
+    container_name: s2-worker3
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@192.168.137.250:5433/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-replica:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-replica:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── WORKER 4 ─────────────────────────────────────────────────────
+  worker4:
+    build:
+      context: ../api
+    container_name: s2-worker4
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@192.168.137.250:5433/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-replica:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-replica:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── BACKEND PEMBAYARAN (identik dengan Server 1) ─────────────────
+  backend-pembayaran:
+    build:
+      context: ../microservices/backend_pembayaran
+    container_name: s2-backend-pembayaran
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 128M
+    networks:
+      - backend-net
+
+  # ── REDIS REPLICA (sinkron dari Server 1 via AOF) ────────────────
+  redis-replica:
+    image: redis:7-alpine
+    container_name: s2-redis
+    command: >
+      redis-server
+      --maxmemory 90mb
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+      --appendfilename redis-sehatkini.aof
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 96M
+    networks:
+      - backend-net
+
+  # ── SHARD ROUTER (identik dengan Server 1) ───────────────────────
+  shard-router:
+    image: postgres:16-alpine
+    container_name: s2-shard-router
+    environment:
+      PGPASSWORD: postgres
+    entrypoint: >
+      sh -c "while true; do
+        echo '=== Distribusi Shard (Replica) ===';
+        psql -h db-replica -U postgres -d sehatkini
+          -c 'SELECT * FROM v_shard_stats ORDER BY tabel, shard;'
+          2>/dev/null || echo 'Shard stats belum tersedia';
+        sleep 30;
+      done"
+    depends_on:
+      db-replica:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 96M
+    networks:
+      - db-net
+
+  # ── DATABASE REPLICA — terima WAL dari Server 1 ──────────────────
+  db-replica:
+    image: postgres:16
+    container_name: s2-db-replica
+    environment:
+      POSTGRES_PASSWORD: postgres
+      PGPASSWORD: replikasi_rahasia
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - dbdata_replica:/var/lib/postgresql/data
+    # pg_basebackup dari Server 1 saat pertama start
+    entrypoint: >
+      bash -c "
+        if [ ! -f /var/lib/postgresql/data/pgdata/PG_VERSION ]; then
+          echo '[replica] Menunggu Server 1 siap...';
+          until pg_isready -h 192.168.137.250 -p 5433 -U postgres; do
+            echo '[replica] Server 1 belum siap, tunggu 3 detik...';
+            sleep 3;
+          done;
+          echo '[replica] Server 1 siap. Memulai pg_basebackup...';
+          PGPASSWORD=replikasi_rahasia pg_basebackup
+            -h 192.168.137.250
+            -p 5433
+            -U replikator
+            -D /var/lib/postgresql/data/pgdata
+            -R -P --wal-method=stream;
+          echo '[replica] Basebackup selesai. Jalankan sebagai standby...';
+        else
+          echo '[replica] Data sudah ada. Lanjut sebagai standby.';
+        fi;
+        exec docker-entrypoint.sh postgres
+          -c hot_standby=on
+          -c max_standby_streaming_delay=30s
+          -c wal_receiver_status_interval=5s
+          -c listen_addresses='*';
+      "
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 256M
+    networks:
+      - db-net
+
+  # ── KEEPALIVED (IP Virtual — siaga ambil alih dari Server 1) ─────
+  keepalived:
+    image: osixia/keepalived:latest
+    container_name: s2-keepalived
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_BROADCAST
+    environment:
+      KEEPALIVED_VIRTUAL_IPS: 192.168.137.2500
+      KEEPALIVED_INTERFACE: Wi-Fi
+      KEEPALIVED_PRIORITY: 90
+      KEEPALIVED_STATE: BACKUP
+      KEEPALIVED_PASSWORD: sehatkini2024
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 16M
+
+  # ── WATCHDOG (Monitor Server 1 — ambil alih jika Server 1 mati) ──
+  watchdog:
+    image: alpine:latest
+    container_name: s2-watchdog
+    environment:
+      SERVER1_IP: 192.168.137.250
+      CHECK_INTERVAL: 2
+      FAILOVER_THRESHOLD: 3
+    entrypoint: >
+      sh -c "
+        apk add --no-cache curl > /dev/null 2>&1;
+        FAIL_COUNT=0;
+        while true; do
+          STATUS=$$(curl -sf --max-time 2 http://$$SERVER1_IP/health 2>/dev/null | grep -c 'ok' || echo 0);
+          if [ \"$$STATUS\" = '0' ]; then
+            FAIL_COUNT=$$((FAIL_COUNT+1));
+            echo \"[watchdog] Server 1 tidak merespons ($$FAIL_COUNT/$$FAILOVER_THRESHOLD)\";
+            if [ $$FAIL_COUNT -ge $$FAILOVER_THRESHOLD ]; then
+              echo '[watchdog] FAILOVER! Server 2 mengambil alih...';
+              curl -sf http://loadbalancer/health > /dev/null && echo '[watchdog] Server 2 siap melayani';
+              FAIL_COUNT=0;
+            fi;
+          else
+            FAIL_COUNT=0;
+            echo '[watchdog] Server 1 sehat';
+          fi;
+          sleep $$CHECK_INTERVAL;
+        done
+      "
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 16M
+    networks:
+      - frontend-net
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+  db-net:
+    driver: bridge
+    internal: true
+
+volumes:
+  dbdata_replica:
+    driver: local
+  redis_data:
+    driver: local

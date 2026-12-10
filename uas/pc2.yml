@@ -1,0 +1,136 @@
+# ================================================================
+# PC2 — BACKUP  (jalankan di Laptop B)
+# Ganti PC1_IP di bawah dengan IP Wi-Fi Laptop A yang sebenarnya
+# Jalankan: docker compose -f uas/pc2.yml up -d --build
+# ================================================================
+name: sk-pc2
+
+# IP Laptop A — WAJIB diubah sebelum menjalankan
+x-pc1-ip: &pc1ip "20.5.26.22"   # <-- ganti dengan IP Laptop A
+
+x-api: &api
+  build: { context: ../api }
+  environment:
+    DATABASE_URL:         postgres://postgres:postgres@db-replica:5432/sehatkini
+    DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini
+    JWT_SECRET:           sehatkini-uas-2024-rahasia      # HARUS SAMA dengan PC1
+    REDIS_URL:            redis://redis-local:6379
+    CACHE_TTL_SEC:        "30"
+  depends_on:
+    db-replica:  { condition: service_healthy }
+    redis-local: { condition: service_healthy }
+  restart: unless-stopped
+  stop_grace_period: 1s
+  deploy:
+    resources:
+      limits: { cpus: "0.4", memory: 256M }
+
+services:
+
+  # ── GATEWAY PC2 ──────────────────────────────────────────────
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: sk-gw-pc2
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/gateway.conf:/etc/nginx/nginx.conf:ro
+    depends_on: [worker1, worker2]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 64M }
+    networks: [sk-net]
+
+  # ── CDN EDGE PC2 (cache lokal, origin tetap PC1) ─────────────
+  cdn:
+    image: nginx:1.27-alpine
+    container_name: sk-cdn-pc2
+    ports:
+      - "8081:80"
+    volumes:
+      - ./nginx/cdn-pc2.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /var/cache/nginx:size=64m
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 96M }
+    networks: [sk-net]
+
+  # ── API WORKERS PC2 ──────────────────────────────────────────
+  worker1:
+    <<: *api
+    container_name: sk-w1-pc2
+    networks: [sk-net]
+
+  worker2:
+    <<: *api
+    container_name: sk-w2-pc2
+    networks: [sk-net]
+
+  # ── REDIS LOKAL PC2 ──────────────────────────────────────────
+  redis-local:
+    image: redis:7-alpine
+    container_name: sk-redis-pc2
+    command: redis-server --maxmemory 48mb --maxmemory-policy allkeys-lru --save ""
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.1", memory: 64M }
+    networks: [sk-net]
+
+  # ── DATABASE REPLICA (streaming dari PC1) ────────────────────
+  db-replica:
+    image: postgres:16
+    container_name: sk-db-replica
+    environment:
+      POSTGRES_PASSWORD: postgres
+      PGPASSWORD:        replikasi_rahasia
+      PGDATA:            /var/lib/postgresql/data/pgdata
+      PC1_IP:            *pc1ip
+    ports:
+      - "5433:5432"
+    volumes:
+      - dbdata-replica:/var/lib/postgresql/data
+    entrypoint:
+      - bash
+      - -c
+      - |
+        PC1="${PC1_IP:-20.5.26.22}"
+        echo "[replica] Menunggu PC1 ($PC1:5433) siap..."
+        until pg_isready -h "$PC1" -p 5433 -U postgres 2>/dev/null; do sleep 2; done
+        echo "[replica] PC1 siap. Mulai pg_basebackup..."
+        if [ ! -f "$PGDATA/PG_VERSION" ]; then
+          PGPASSWORD=replikasi_rahasia pg_basebackup \
+            -h "$PC1" -p 5433 -U replikator \
+            -D "$PGDATA" -R -P --wal-method=stream
+          echo "[replica] Basebackup selesai."
+        else
+          echo "[replica] Data sudah ada, lanjut sebagai standby."
+        fi
+        exec docker-entrypoint.sh postgres \
+          -c hot_standby=on \
+          -c listen_addresses='*' \
+          -c wal_receiver_status_interval=5s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 30
+      start_period: 90s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 320M }
+    networks: [sk-net]
+
+networks:
+  sk-net:
+    driver: bridge
+
+volumes:
+  dbdata-replica:

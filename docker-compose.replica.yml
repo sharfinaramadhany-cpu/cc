@@ -1,0 +1,168 @@
+# =====================================================================
+# SehatKini - Demo Server Backup (Streaming Replication)
+# Arsitektur: 1 PRIMARY + 1 REPLICA (Hot Standby)
+#
+# PRIMARY : menerima semua tulis (INSERT/UPDATE/DELETE) dan baca
+# REPLICA : salinan real-time dari primary via WAL streaming
+#            → hanya READ-ONLY (Hot Standby)
+#            → otomatis dipakai API untuk query baca (DATABASE_REPLICA_URL)
+#
+# Jalankan:
+#   docker compose -f docker-compose.replica.yml up --build -d
+#
+# Tunggu ±20 detik lalu cek status replikasi di primary:
+#   docker compose -f docker-compose.replica.yml exec db-primary \
+#     psql -U postgres -d sehatkini \
+#     -c "SELECT client_addr, state, sync_state, sent_lsn, replay_lsn FROM pg_stat_replication;"
+#
+# Cek health API (harus tampil replica: true):
+#   curl http://localhost:3003/health
+#
+# Simulasi failover — matikan primary, replica tetap bisa READ:
+#   docker compose -f docker-compose.replica.yml stop db-primary
+#   docker compose -f docker-compose.replica.yml exec db-replica \
+#     psql -U postgres -d sehatkini -c "SELECT count(*) FROM pasien;"
+#
+# Reset total:
+#   docker compose -f docker-compose.replica.yml down -v
+# =====================================================================
+
+services:
+
+  # ── PRIMARY: menerima semua operasi tulis ────────────────────────
+  db-primary:
+    image: postgres:16
+    container_name: sehatkini-db-primary
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sehatkini
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5434:5432"           # port berbeda agar tidak bentrok dengan stack lain
+    volumes:
+      - dbdata_primary:/var/lib/postgresql/data
+      - ./database/sehatkini.sql:/docker-entrypoint-initdb.d/01-sehatkini.sql:ro
+      - ./database/replica-init.sh:/docker-entrypoint-initdb.d/02-replica-init.sh:ro
+      - ./database/primary-postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./database/primary-pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    command: >
+      postgres
+        -c config_file=/etc/postgresql/postgresql.conf
+        -c hba_file=/etc/postgresql/pg_hba.conf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sehatkini"]
+      interval: 5s
+      retries: 15
+    networks:
+      - replica-net
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  # ── REPLICA: server backup (Hot Standby, read-only) ──────────────
+  db-replica:
+    image: postgres:16
+    container_name: sehatkini-db-replica
+    environment:
+      POSTGRES_PASSWORD: postgres     # hanya untuk healthcheck pg_isready
+      PGPASSWORD: replikasi_rahasia   # password user replikator
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5435:5432"
+    volumes:
+      - dbdata_replica:/var/lib/postgresql/data
+    # pg_basebackup menyalin semua data dari primary saat container pertama start,
+    # lalu PostgreSQL langsung berjalan sebagai standby (streaming replication).
+    entrypoint: >
+      bash -c "
+        if [ ! -f /var/lib/postgresql/data/pgdata/PG_VERSION ]; then
+          echo '[replica] Data belum ada, menjalankan pg_basebackup dari primary...'
+          until pg_isready -h db-primary -U postgres; do sleep 2; done
+          PGPASSWORD=replikasi_rahasia pg_basebackup -h db-primary -U replikator -D /var/lib/postgresql/data/pgdata -R -P --wal-method=stream
+          echo '[replica] Basebackup selesai. Menjalankan PostgreSQL sebagai standby...'
+        else
+          echo '[replica] Data sudah ada, melanjutkan sebagai standby.'
+        fi
+        exec docker-entrypoint.sh postgres -c hot_standby=on -c max_standby_streaming_delay=30s -c wal_receiver_status_interval=5s
+      "
+    depends_on:
+      db-primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+    networks:
+      - replica-net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # ── API: tulis ke primary, baca dari replica ─────────────────────
+  api:
+    build: ./api
+    ports:
+      - "3003:3000"           # port 3003 agar tidak bentrok
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini
+      JWT_SECRET: sehatkini-replica-demo-secret
+      REDIS_URL: redis://redis:6379
+      CACHE_TTL_SEC: 60
+    depends_on:
+      db-primary:  { condition: service_healthy }
+      db-replica:  { condition: service_healthy }
+      redis:       { condition: service_healthy }
+    networks:
+      - replica-net
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 5
+    networks:
+      - replica-net
+
+  # ── Replica Monitor: tampilkan status replikasi setiap 15 detik ──
+  replica-monitor:
+    image: postgres:16
+    environment:
+      PGPASSWORD: postgres
+    depends_on:
+      db-primary: { condition: service_healthy }
+      db-replica: { condition: service_healthy }
+    entrypoint: >
+      sh -c "while true; do
+        echo '';
+        echo '=== Status Replikasi (pg_stat_replication) ===';
+        psql -h db-primary -U postgres -d sehatkini -c
+          'SELECT client_addr, state, sync_state, sent_lsn, replay_lsn,
+                  (sent_lsn - replay_lsn) AS replication_lag
+           FROM pg_stat_replication;';
+        echo '=== Replica: jumlah pasien ===';
+        psql -h db-replica -U postgres -d sehatkini -c 'SELECT count(*) AS total_pasien FROM pasien;';
+        sleep 15;
+      done"
+    profiles: ["monitor"]
+    networks:
+      - replica-net
+
+networks:
+  replica-net:
+    driver: bridge
+
+volumes:
+  dbdata_primary:
+  dbdata_replica:

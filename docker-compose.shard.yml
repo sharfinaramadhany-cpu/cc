@@ -1,0 +1,93 @@
+# =====================================================================
+# SehatKini - Demo Sharding (Minggu 6)
+# Arsitektur: 1 node PostgreSQL dengan 4 HASH partition (shard) per tabel
+#
+# Jalankan:
+#   docker compose -f docker-compose.shard.yml up --build -d
+#
+# Seed data besar:
+#   docker compose -f docker-compose.shard.yml exec db \
+#     psql -U postgres -d sehatkini -f /docker-entrypoint-initdb.d/02-seed-load-shard.sql
+#
+# Cek distribusi shard:
+#   docker compose -f docker-compose.shard.yml exec db \
+#     psql -U postgres -d sehatkini -c "SELECT * FROM v_shard_stats ORDER BY tabel, shard;"
+#
+# Cek query pruning (planner hanya scan shard yang relevan):
+#   docker compose -f docker-compose.shard.yml exec db \
+#     psql -U postgres -d sehatkini \
+#     -c "EXPLAIN SELECT * FROM konsultasi WHERE pasien_id = '11111111-1111-1111-1111-111111111111';"
+#
+# Reset total:
+#   docker compose -f docker-compose.shard.yml down -v
+# =====================================================================
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sehatkini
+    ports: ["5433:5432"]          # port 5433 agar tidak bentrok dengan setup lain
+    volumes:
+      - dbdata_shard:/var/lib/postgresql/data
+      - ./database/sehatkini-shard.sql:/docker-entrypoint-initdb.d/01-sehatkini-shard.sql:ro
+      - ./database/seed-load-shard.sql:/docker-entrypoint-initdb.d/02-seed-load-shard.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sehatkini"]
+      interval: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.2'
+          memory: 256M
+
+  api:
+    build: ./api
+    ports: ["3002:3000"]          # port 3002 agar tidak bentrok
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/sehatkini
+      JWT_SECRET: sehatkini-shard-demo-secret
+      REDIS_URL: redis://redis:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4              # informasi jumlah shard (untuk logging)
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6380:6379"]
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 5
+
+  # ── Shard Monitor: tampilkan statistik distribusi shard secara berkala ──
+  shard-monitor:
+    image: postgres:16
+    environment:
+      PGPASSWORD: postgres
+    depends_on:
+      db: { condition: service_healthy }
+    entrypoint: >
+      sh -c "while true; do
+        echo '=== Distribusi Shard ===' &&
+        psql -h db -U postgres -d sehatkini -c 'SELECT * FROM v_shard_stats ORDER BY tabel, shard;';
+        sleep 30;
+      done"
+    profiles: ["monitor"]         # jalankan hanya jika dibutuhkan:
+                                  # docker compose -f docker-compose.shard.yml --profile monitor up shard-monitor
+
+volumes:
+  dbdata_shard:

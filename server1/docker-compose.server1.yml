@@ -1,0 +1,373 @@
+# =====================================================================
+# SERVER 1 — MASTER (AKTIF)
+# Laptop A: AMD Ryzen 5 5500U | RAM 8GB | SSD NVMe 512GB
+# VM      : 2 vCPU | 4096 MB RAM | 60 GB disk
+# Total batas container: 1.9 vCPU | 2384 MB RAM
+#
+# Jalankan:
+#   docker compose -f docker-compose.server1.yml up -d --build
+#
+# Cek status:
+#   docker compose -f docker-compose.server1.yml ps
+#
+# Cek replikasi ke Server 2:
+#   docker compose -f docker-compose.server1.yml exec db-primary \
+#     psql -U postgres -d sehatkini \
+#     -c "SELECT client_addr,state,sent_lsn,replay_lsn FROM pg_stat_replication;"
+# =====================================================================
+
+name: sehatkini-server1
+
+services:
+
+  # ── FIREWALL + HTTPS (Nginx — Gerbang Keamanan) ─────────────────
+  firewall:
+    image: nginx:alpine
+    container_name: s1-firewall
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/firewall.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - loadbalancer
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 32M
+    networks:
+      - frontend-net
+
+  # ── CDN EDGE CACHE (Nginx Proxy Cache) ───────────────────────────
+  cdn-edge:
+    image: nginx:alpine
+    container_name: s1-cdn-edge
+    volumes:
+      - ./nginx/cdn.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /var/cache/nginx/cdn:size=128m,mode=1777
+    depends_on:
+      - origin-statis
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 128M
+    networks:
+      - frontend-net
+
+  # ── ORIGIN STATIS ────────────────────────────────────────────────
+  origin-statis:
+    image: nginx:alpine
+    container_name: s1-origin
+    volumes:
+      - ./static:/usr/share/nginx/html:ro
+      - ./nginx/origin.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 32M
+    networks:
+      - frontend-net
+
+  # ── LOAD BALANCER + HEALTH CHECK ────────────────────────────────
+  loadbalancer:
+    image: nginx:alpine
+    container_name: s1-lb
+    volumes:
+      - ./nginx/lb.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - worker1
+      - worker2
+      - worker3
+      - worker4
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 48M
+    networks:
+      - frontend-net
+      - backend-net
+
+  # ── WORKER 1 (Frontend / API) ─────────────────────────────────────
+  worker1:
+    build:
+      context: ../api
+    container_name: s1-worker1
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-primary:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-primary:
+        condition: service_healthy
+      redis-primary:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── WORKER 2 ─────────────────────────────────────────────────────
+  worker2:
+    build:
+      context: ../api
+    container_name: s1-worker2
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-primary:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-primary:
+        condition: service_healthy
+      redis-primary:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── WORKER 3 ─────────────────────────────────────────────────────
+  worker3:
+    build:
+      context: ../api
+    container_name: s1-worker3
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-primary:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-primary:
+        condition: service_healthy
+      redis-primary:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── WORKER 4 ─────────────────────────────────────────────────────
+  worker4:
+    build:
+      context: ../api
+    container_name: s1-worker4
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-primary:5432/sehatkini
+      JWT_SECRET: sehatkini-ujian-secret-2024-ganti-ini
+      REDIS_URL: redis://redis-primary:6379
+      CACHE_TTL_SEC: 60
+      SHARD_COUNT: 4
+    depends_on:
+      db-primary:
+        condition: service_healthy
+      redis-primary:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 192M
+    networks:
+      - backend-net
+      - db-net
+
+  # ── BACKEND PEMBAYARAN (Microservice) ────────────────────────────
+  backend-pembayaran:
+    build:
+      context: ../microservices/backend_pembayaran
+    container_name: s1-backend-pembayaran
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 128M
+    networks:
+      - backend-net
+
+  # ── REDIS PRIMARY (Login/Sesi — JWT Stateless) ───────────────────
+  redis-primary:
+    image: redis:7-alpine
+    container_name: s1-redis
+    ports:
+      - "0.0.0.0:6379:6379"
+    command: >
+      redis-server
+      --maxmemory 90mb
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+      --appendfilename redis-sehatkini.aof
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 96M
+    networks:
+      - backend-net
+
+  # ── DATABASE PRIMARY — SHARD ROUTER ──────────────────────────────
+  shard-router:
+    image: postgres:16-alpine
+    container_name: s1-shard-router
+    environment:
+      PGPASSWORD: postgres
+    entrypoint: >
+      sh -c "while true; do
+        echo '=== Distribusi Shard ===';
+        psql -h db-primary -U postgres -d sehatkini
+          -c 'SELECT * FROM v_shard_stats ORDER BY tabel, shard;'
+          2>/dev/null || echo 'Shard stats belum tersedia';
+        sleep 30;
+      done"
+    depends_on:
+      db-primary:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 96M
+    networks:
+      - db-net
+
+  # ── DATABASE PRIMARY (Master) — 4 SHARD ─────────────────────────
+  db-primary:
+    image: postgres:16
+    container_name: s1-db-primary
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sehatkini
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "0.0.0.0:5433:5432"
+    volumes:
+      - dbdata_primary:/var/lib/postgresql/data
+      - ../database/sehatkini.sql:/docker-entrypoint-initdb.d/01-sehatkini.sql:ro
+      - ../database/replica-init.sh:/docker-entrypoint-initdb.d/02-replica-init.sh:ro
+      - ./config/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./config/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    command: >
+      postgres
+        -c config_file=/etc/postgresql/postgresql.conf
+        -c hba_file=/etc/postgresql/pg_hba.conf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sehatkini"]
+      interval: 5s
+      retries: 15
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 256M
+    networks:
+      - db-net
+
+  # ── KEEPALIVED (Failover IP Virtual) ─────────────────────────────
+  keepalived:
+    image: osixia/keepalived:latest
+    container_name: s1-keepalived
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_BROADCAST
+    environment:
+      KEEPALIVED_VIRTUAL_IPS: 192.168.137.100
+      KEEPALIVED_INTERFACE: Wi-Fi
+      KEEPALIVED_PRIORITY: 100
+      KEEPALIVED_STATE: MASTER
+      KEEPALIVED_PASSWORD: sehatkini2024
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 16M
+
+  # ── WATCHDOG (Monitor health Server 1 — lapor ke Server 2) ───────
+  watchdog:
+    image: alpine:latest
+    container_name: s1-watchdog
+    environment:
+      SERVER2_IP: 192.168.137.11
+      CHECK_INTERVAL: 2
+    entrypoint: >
+      sh -c "
+        apk add --no-cache curl > /dev/null 2>&1;
+        while true; do
+          STATUS=$$(curl -sf --max-time 2 http://loadbalancer/health | grep -c 'ok' || echo 0);
+          if [ \"$$STATUS\" = '0' ]; then
+            echo '[watchdog] Server 1 tidak sehat! Kirim sinyal ke Server 2...';
+            curl -sf http://$$SERVER2_IP:9999/takeover 2>/dev/null || true;
+          else
+            echo '[watchdog] Server 1 sehat';
+          fi;
+          sleep $$CHECK_INTERVAL;
+        done
+      "
+    depends_on:
+      - loadbalancer
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 16M
+    networks:
+      - frontend-net
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+  db-net:
+    driver: bridge
+
+volumes:
+  dbdata_primary:
+    driver: local
+  redis_data:
+    driver: local

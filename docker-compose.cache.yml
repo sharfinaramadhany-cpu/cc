@@ -1,0 +1,68 @@
+# =====================================================================
+# Demo Caching - Minggu 5
+# =====================================================================
+# TAHAP 1 (bypass cache):
+#   docker compose -f docker-compose.cache.yml up --build -d
+#
+# TAHAP 2 (aktifkan Redis):
+#   docker compose -f docker-compose.cache.yml --profile cache up -d
+#   (tidak perlu rebuild)
+#
+# Reset total:
+#   docker compose -f docker-compose.cache.yml --profile cache down -v
+# =====================================================================
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sehatkini
+    ports: ["5432:5432"]
+    volumes:
+      - dbdata_cache:/var/lib/postgresql/data
+      - ./database/sehatkini.sql:/docker-entrypoint-initdb.d/01-sehatkini.sql:ro
+      - ./database/seed-load.sql:/docker-entrypoint-initdb.d/02-seed-load.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sehatkini"]
+      interval: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'   # sangat ketat: DB saturasi duluan
+          memory: 256M
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["cache"]
+    ports: ["6379:6379"]
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 160M
+
+  api:
+    build: ./api
+    ports: ["3001:3000"]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/sehatkini
+      JWT_SECRET: sehatkini-demo-secret
+      REDIS_URL: ${REDIS_URL:-}
+      CACHE_TTL_SEC: ${CACHE_TTL_SEC:-60}
+    depends_on:
+      db: { condition: service_healthy }
+    deploy:
+      resources:
+        limits:
+          cpus: '2.00'   # API diberi ruang lebar agar tidak jadi bottleneck
+          memory: 512M
+
+volumes:
+  dbdata_cache:

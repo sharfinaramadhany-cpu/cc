@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arsitektur SehatKini – Peta Jaringan & Aliran Data</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #0d1117;
+    color: #e6edf3;
+    padding: 24px;
+  }
+  h1 {
+    text-align: center;
+    font-size: 22px;
+    color: #58a6ff;
+    margin-bottom: 4px;
+    letter-spacing: 1px;
+  }
+  .subtitle {
+    text-align: center;
+    font-size: 12px;
+    color: #8b949e;
+    margin-bottom: 28px;
+  }
+
+  /* ── LEGEND ─────────────────────────────────────────────── */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 28px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: #c9d1d9;
+  }
+  .legend-dot {
+    width: 14px; height: 14px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  /* ── ZONE CONTAINER ─────────────────────────────────────── */
+  .zone {
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+    position: relative;
+  }
+  .zone-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    display: inline-block;
+  }
+
+  .zone-client   { background: #161b22; border: 1.5px solid #30363d; }
+  .zone-edge     { background: #0e1a1a; border: 1.5px dashed #238636; }
+  .zone-lb       { background: #161022; border: 1.5px solid #6e40c9; }
+  .zone-app      { background: #0e1627; border: 1.5px solid #1f6feb; }
+  .zone-cache    { background: #1a1200; border: 1.5px solid #d29922; }
+  .zone-db       { background: #12001a; border: 1.5px solid #da3633; }
+  .zone-shard    { background: #0a150a; border: 1.5px dashed #3fb950; }
+  .zone-micro    { background: #111b1b; border: 1.5px dashed #26c6da; }
+  .zone-monitor  { background: #1a1215; border: 1.5px solid #8957e5; }
+
+  /* ── NODES ROW ──────────────────────────────────────────── */
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+  .col { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 140px; }
+
+  /* ── NODE CARD ──────────────────────────────────────────── */
+  .node {
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 11.5px;
+    line-height: 1.6;
+    position: relative;
+    min-width: 130px;
+  }
+  .node-title {
+    font-weight: 700;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 4px;
+  }
+  .node-icon { font-size: 14px; }
+  .badge {
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 10px;
+    font-weight: 600;
+    margin-left: 4px;
+  }
+  .ip  { color: #79c0ff; font-family: monospace; font-size: 10.5px; }
+  .sub { color: #8b949e; font-size: 10px; }
+  .port { color: #ffa657; font-family: monospace; font-size: 10px; }
+  .ram  { color: #56d364; font-size: 10px; }
+  .cpu  { color: #f78166; font-size: 10px; }
+
+  /* node colours */
+  .nc-client  { background:#1c2029; border:1px solid #30363d; }
+  .nc-nginx   { background:#1a1f2e; border:1px solid #388bfd; }
+  .nc-api     { background:#1a2030; border:1px solid #1f6feb; }
+  .nc-redis   { background:#1f1a00; border:1px solid #d29922; }
+  .nc-pg-pri  { background:#1f0a0a; border:1px solid #da3633; }
+  .nc-pg-rep  { background:#1a1f0a; border:1px solid #56d364; }
+  .nc-shard   { background:#0d1f0d; border:1px solid #3fb950; }
+  .nc-cdn     { background:#0a1f0a; border:1px solid #2ea043; }
+  .nc-origin  { background:#1a1f1a; border:1px solid #3fb950; }
+  .nc-micro   { background:#0a1f1f; border:1px solid #26c6da; }
+  .nc-monitor { background:#1a0f1f; border:1px solid #8957e5; }
+  .nc-mobile  { background:#1f1a2e; border:1px solid #9a76db; }
+  .nc-swarm   { background:#0a1a2a; border:1px solid #388bfd; }
+
+  /* ── ARROWS ─────────────────────────────────────────────── */
+  .arrows-section {
+    margin: 24px 0;
+  }
+  .arrows-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #58a6ff;
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #21262d;
+  }
+  table.flow-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  table.flow-table th {
+    background: #161b22;
+    color: #8b949e;
+    text-align: left;
+    padding: 7px 10px;
+    font-weight: 600;
+    border: 1px solid #21262d;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .8px;
+  }
+  table.flow-table td {
+    padding: 7px 10px;
+    border: 1px solid #21262d;
+    vertical-align: top;
+    line-height: 1.6;
+  }
+  table.flow-table tr:nth-child(odd) td  { background: #0d1117; }
+  table.flow-table tr:nth-child(even) td { background: #161b22; }
+  .arrow-sym { font-size: 14px; }
+  code { background: #21262d; padding: 1px 5px; border-radius: 4px; font-family: monospace; font-size: 10.5px; color: #ffa657; }
+
+  /* ── WEEKLY TIMELINE ────────────────────────────────────── */
+  .timeline { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+  .week-card {
+    flex: 1;
+    min-width: 160px;
+    border-radius: 8px;
+    padding: 11px 13px;
+    font-size: 11px;
+    line-height: 1.6;
+  }
+  .week-card h3 { font-size: 12px; margin-bottom: 5px; }
+  .w1 { background:#0e1a1f; border:1px solid #1f6feb; }
+  .w2 { background:#1a1200; border:1px solid #d29922; }
+  .w3 { background:#1a0a0a; border:1px solid #da3633; }
+  .w4 { background:#0a1a0a; border:1px solid #3fb950; }
+  .w5 { background:#1a0f0a; border:1px solid #ffa657; }
+  .w6 { background:#0a0a1a; border:1px solid #8957e5; }
+
+  /* ── RAM BUDGET ─────────────────────────────────────────── */
+  .ram-table { margin-top: 20px; }
+  .ram-row { display:flex; align-items:center; gap:10px; margin-bottom:6px; font-size:11px; }
+  .ram-bar-bg { flex:1; background:#21262d; border-radius:4px; height:14px; overflow:hidden; }
+  .ram-bar    { height:100%; border-radius:4px; }
+  .ram-label  { min-width:170px; color:#c9d1d9; }
+  .ram-val    { min-width:60px; text-align:right; color:#56d364; font-family:monospace; }
+
+  /* ── SUBNET TABLE ───────────────────────────────────────── */
+  .subnet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .subnet-card {
+    border-radius: 8px;
+    padding: 11px 13px;
+    font-size: 11px;
+    line-height: 1.8;
+    border: 1px solid #30363d;
+    background: #161b22;
+  }
+  .subnet-card h4 { font-size: 12px; margin-bottom: 5px; color: #58a6ff; }
+  .subnet-card .ip { font-size: 11px; }
+
+  hr.sep { border: none; border-top: 1px solid #21262d; margin: 24px 0; }
+  .section-h { font-size: 15px; font-weight: 700; color: #58a6ff; margin-bottom: 14px; padding-bottom: 6px; border-bottom: 1px solid #21262d; }
+</style>
+</head>
+<body>
+
+<h1>🏥 Arsitektur SehatKini</h1>
+<p class="subtitle">Spesifikasi Infrastruktur · Peta Jaringan (Subnet & IP) · Arah Aliran Data — On-Premise Docker / Docker Swarm</p>
+
+<!-- ══════════════════════════════════════════════════════════════
+     LEGEND
+════════════════════════════════════════════════════════════════ -->
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#1f6feb"></div> Load Balancer / Nginx</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#388bfd"></div> API (Node.js)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#d29922"></div> Redis Cache</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#da3633"></div> PostgreSQL Primary</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#56d364"></div> PostgreSQL Replica</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#3fb950"></div> DB Shard / CDN Origin</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#26c6da"></div> Microservices</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#8957e5"></div> Monitoring</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#9a76db"></div> Mobile Client</div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 1 — PETA JARINGAN / SUBNET
+════════════════════════════════════════════════════════════════ -->
+<p class="section-h">① Peta Jaringan — Subnet & IP</p>
+
+<div class="subnet-grid">
+
+  <div class="subnet-card">
+    <h4>🌐 Public / Host Network</h4>
+    <div>Subnet: <span class="ip">192.168.1.0/24</span></div>
+    <div>Manager Node (Node 1): <span class="ip">192.168.1.10</span></div>
+    <div>Worker Node 2: <span class="ip">192.168.1.11</span></div>
+    <div>Worker Node 3: <span class="ip">192.168.1.12</span></div>
+    <div class="sub">Swarm Ingress port: <span class="port">:3001</span> (Nginx/API)</div>
+    <div class="sub">CDN Edge: <span class="port">:8081</span> | Origin: <span class="port">:9001</span></div>
+  </div>
+
+  <div class="subnet-card">
+    <h4>🔵 sehatkini-net (Swarm Overlay)</h4>
+    <div>Driver: <span class="ip">overlay</span></div>
+    <div>Subnet: <span class="ip">10.0.0.0/24</span></div>
+    <div>Nginx LB VIP: <span class="ip">10.0.0.2</span></div>
+    <div>API replicas: <span class="ip">10.0.0.10–19</span></div>
+    <div>DB (Manager only): <span class="ip">10.0.0.5</span></div>
+    <div>Redis: <span class="ip">10.0.0.6</span></div>
+  </div>
+
+  <div class="subnet-card">
+    <h4>🟡 replica-net (Bridge)</h4>
+    <div>Driver: <span class="ip">bridge</span></div>
+    <div>Subnet: <span class="ip">172.20.0.0/24</span></div>
+    <div>db-primary: <span class="ip">172.20.0.2</span> <span class="port">:5434</span></div>
+    <div>db-replica: <span class="ip">172.20.0.3</span> <span class="port">:5435</span></div>
+    <div>API (replica demo): <span class="ip">172.20.0.4</span> <span class="port">:3003</span></div>
+    <div>Redis: <span class="ip">172.20.0.5</span></div>
+  </div>
+
+  <div class="subnet-card">
+    <h4>🟢 public_net + internal_net (Microservices)</h4>
+    <div>public_net: <span class="ip">172.21.0.0/24</span></div>
+    <div>frontend_katalog: <span class="ip">172.21.0.2</span> <span class="port">:8080</span></div>
+    <div>internal_net: <span class="ip">172.22.0.0/24</span> (isolated)</div>
+    <div>backend_pembayaran: <span class="ip">172.22.0.3</span></div>
+    <div class="sub">backend hanya bisa diakses dari internal_net</div>
+  </div>
+
+  <div class="subnet-card">
+    <h4>🟣 cdn-edge Network (Bridge)</h4>
+    <div>Driver: <span class="ip">bridge</span></div>
+    <div>Subnet: <span class="ip">172.23.0.0/24</span></div>
+    <div>CDN Edge (Nginx cache): <span class="ip">172.23.0.2</span> <span class="port">:8081</span></div>
+    <div>Origin Server (Nginx): <span class="ip">172.23.0.3</span> <span class="port">:9001</span></div>
+    <div class="sub">Cache RAM: 200 MB, TTL 1 jam</div>
+  </div>
+
+  <div class="subnet-card">
+    <h4>🔴 shard-net (Shard DB)</h4>
+    <div>Driver: <span class="ip">bridge</span></div>
+    <div>Subnet: <span class="ip">172.24.0.0/24</span></div>
+    <div>db-shard (PostgreSQL 4 partisi): <span class="ip">172.24.0.2</span> <span class="port">:5433</span></div>
+    <div>API shard: <span class="ip">172.24.0.3</span> <span class="port">:3002</span></div>
+    <div class="sub">Redis shard: <span class="ip">172.24.0.4</span> <span class="port">:6380</span></div>
+  </div>
+
+</div>
+
+<hr class="sep">
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 2 — ARSITEKTUR VISUAL (FLOWCHART)
+════════════════════════════════════════════════════════════════ -->
+<p class="section-h">② Arsitektur & Komponen Per Layer</p>
+
+<!-- CLIENT LAYER -->
+<div class="zone zone-client">
+  <span class="zone-label" style="background:#1c2029;color:#8b949e">📱 Layer 0 — Client</span>
+  <div class="row">
+    <div class="node nc-mobile" style="max-width:200px">
+      <div class="node-title"><span class="node-icon">📱</span> Mobile App (Expo/React Native)
+        <span class="badge" style="background:#1f2d4a;color:#9a76db">Expo Go</span>
+      </div>
+      <div class="ip">192.168.1.x (HP fisik)</div>
+      <div class="sub">Scan QR → Expo Go</div>
+      <div class="port">Target: 192.168.1.10:3001</div>
+    </div>
+    <div class="node nc-client" style="max-width:200px">
+      <div class="node-title"><span class="node-icon">🖥️</span> k6 Load Tester
+        <span class="badge" style="background:#1a2029;color:#58a6ff">1–1000 VU</span>
+      </div>
+      <div class="ip">192.168.1.10 (Manager)</div>
+      <div class="sub">loadtest.js / loadtest-ramp.js</div>
+      <div class="sub">loadtest-cache.js / loadtest-shard.js</div>
+      <div class="port">HTTP POST/GET → :3001</div>
+    </div>
+    <div class="node nc-client" style="max-width:200px">
+      <div class="node-title"><span class="node-icon">💻</span> Browser / curl / Postman</div>
+      <div class="ip">192.168.1.x</div>
+      <div class="sub">Akses panel health, shard-stats</div>
+      <div class="port">GET /health · /api/shard-stats</div>
+    </div>
+  </div>
+</div>
+
+<!-- CDN EDGE LAYER -->
+<div style="text-align:center;font-size:20px;color:#238636;margin:4px 0">⬇️ HTTPS/HTTP req</div>
+
+<div class="zone zone-edge">
+  <span class="zone-label" style="background:#0e2a1a;color:#3fb950">🌐 Layer 1 — CDN Edge (Minggu 6)</span>
+  <div class="row">
+    <div class="node nc-cdn">
+      <div class="node-title"><span class="node-icon">⚡</span> Nginx Edge Cache
+        <span class="badge" style="background:#0d2a0d;color:#3fb950">CDN LOCAL</span>
+      </div>
+      <div class="ip">172.23.0.2 | host: :8081</div>
+      <div class="port">proxy_cache_path /var/cache/nginx/cdn</div>
+      <div class="sub">levels=1:2, keys_zone=cdn:10m</div>
+      <div class="ram">RAM cache: 200 MB (tmpfs)</div>
+      <div class="sub">Cache-Control: X-Cache-Status HIT/MISS</div>
+      <div class="sub">Rute: <code>/media/*</code> → foto dokter, banner</div>
+    </div>
+    <div class="node nc-origin">
+      <div class="node-title"><span class="node-icon">🗄️</span> Origin Server (Nginx)
+        <span class="badge" style="background:#1a2a1a;color:#8b949e">STATIC</span>
+      </div>
+      <div class="ip">172.23.0.3 | host: :9001</div>
+      <div class="sub">File statis 5 MB (gambar/video)</div>
+      <div class="sub">Hanya dilayani jika CDN MISS</div>
+      <div class="cpu">I/O ≈ 0 saat cache HIT (1000 VU)</div>
+    </div>
+  </div>
+</div>
+
+<!-- LOAD BALANCER LAYER -->
+<div style="text-align:center;font-size:20px;color:#6e40c9;margin:4px 0">⬇️ HTTP :80 → Round Robin</div>
+
+<div class="zone zone-lb">
+  <span class="zone-label" style="background:#2a1a3a;color:#a371f7">⚖️ Layer 2 — Load Balancer (Minggu 2)</span>
+  <div class="row">
+    <div class="node nc-nginx" style="flex:2">
+      <div class="node-title"><span class="node-icon">🔀</span> Nginx Load Balancer
+        <span class="badge" style="background:#1a1f3a;color:#388bfd">LB</span>
+      </div>
+      <div class="ip">10.0.0.2 | host: 192.168.1.10:3001</div>
+      <div class="port">listen 80 → upstream api_backend</div>
+      <div class="sub">upstream api_backend { server api:3000; }</div>
+      <div class="sub">Strategy: Round Robin (default)</div>
+      <div class="ram">RAM limit: 64 MB | CPU: 0.5 core</div>
+      <div class="sub">proxy_set_header X-Real-IP $remote_addr</div>
+    </div>
+    <div class="node nc-swarm" style="flex:2">
+      <div class="node-title"><span class="node-icon">🐝</span> Docker Swarm Ingress
+        <span class="badge" style="background:#0a1a2a;color:#58a6ff">SWARM</span>
+      </div>
+      <div class="ip">192.168.1.10 (Manager Ingress VIP)</div>
+      <div class="sub">Overlay network: sehatkini-net</div>
+      <div class="sub">Port mode: host :3001</div>
+      <div class="sub">Rolling update: parallelism=1, delay=10s</div>
+      <div class="sub">Restart policy: on-failure, max 3x</div>
+    </div>
+  </div>
+</div>
+
+<!-- API LAYER -->
+<div style="text-align:center;font-size:20px;color:#1f6feb;margin:4px 0">⬇️ proxy_pass HTTP :3000</div>
+
+<div class="zone zone-app">
+  <span class="zone-label" style="background:#0e1a2e;color:#58a6ff">⚙️ Layer 3 — API Server (Node.js / Express)</span>
+  <div class="row">
+    <div class="node nc-api" style="flex:3">
+      <div class="node-title"><span class="node-icon">🟢</span> API Container × N Replika
+        <span class="badge" style="background:#0a1a2a;color:#1f6feb">1–10 replika</span>
+      </div>
+      <div class="ip">10.0.0.10–19 | port: 3000 (internal)</div>
+      <div class="port">build: ./api | image: syakilaa/sehatkini-api:latest</div>
+      <div class="sub">JWT HS256, berlaku 12 jam</div>
+      <div class="sub">Rate limiter: 8 req/menit/IP via Redis</div>
+      <div class="sub">Endpoints: /health · /auth/login · /api/:r · /api/shard-stats</div>
+      <div class="sub">Roles: admin | dokter | pasien</div>
+      <div class="sub">Sharding: SHARD_COUNT=4 (konsultasi, rekam_medis)</div>
+      <div class="ram">RAM limit: 256 MB/replika | CPU: 0.5 core/replika</div>
+      <div class="sub">Scale: 1 replika → 10 replika (autoscale.ps1)</div>
+    </div>
+    <div class="col" style="flex:2">
+      <div class="node nc-api">
+        <div class="node-title"><span class="node-icon">🔒</span> Auth Middleware</div>
+        <div class="sub">POST /auth/login → verify crypt(bcrypt)</div>
+        <div class="sub">Bearer token → verify HMAC-SHA256</div>
+        <div class="sub">Rate limit shared di Redis</div>
+      </div>
+      <div class="node nc-api">
+        <div class="node-title"><span class="node-icon">📊</span> Cache Layer (dalam API)</div>
+        <div class="sub">cacheGet / cacheSet / cacheDel</div>
+        <div class="sub">TTL: CACHE_TTL_SEC (default 60s)</div>
+        <div class="sub">X-Cache: HIT / MISS / BYPASS</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CACHE LAYER -->
+<div style="text-align:center;font-size:20px;color:#d29922;margin:4px 0">⬇️ redis://:6379 &nbsp;|&nbsp; ⬇️ postgres://primary &nbsp;|&nbsp; ⬇️ postgres://replica</div>
+
+<div class="zone zone-cache">
+  <span class="zone-label" style="background:#2a1f00;color:#d29922">⚡ Layer 4 — Cache (Minggu 5)</span>
+  <div class="row">
+    <div class="node nc-redis" style="flex:2">
+      <div class="node-title"><span class="node-icon">🔴</span> Redis 7 Alpine
+        <span class="badge" style="background:#2a1f00;color:#d29922">IN-MEMORY</span>
+      </div>
+      <div class="ip">10.0.0.6 | 172.20.0.5 | 172.24.0.4</div>
+      <div class="port">port: 6379 (scale) | 6380 (shard)</div>
+      <div class="sub">maxmemory: 64–128 MB</div>
+      <div class="sub">policy: allkeys-lru</div>
+      <div class="sub">Cache keys: list:*:*, ringkasan, konsultasi-detail</div>
+      <div class="sub">Rate limit key: ratelimit:login:{ip}</div>
+      <div class="ram">RAM limit: 96 MB | CPU: 0.2 core</div>
+      <div class="cpu">DB CPU ≈ 0–2% saat cache HIT 1000 VU</div>
+    </div>
+    <div class="node nc-redis" style="flex:1; font-size:10.5px">
+      <div class="node-title"><span class="node-icon">📌</span> Cache Strategy</div>
+      <div class="sub">Tahap 1 (bypass): REDIS_URL kosong</div>
+      <div class="sub">Tahap 2 (cache): --profile cache up</div>
+      <div class="sub">Response &lt;50ms saat HIT</div>
+      <div class="sub">Shared stateless antar replika</div>
+    </div>
+  </div>
+</div>
+
+<!-- DATABASE LAYER -->
+<div style="text-align:center;font-size:20px;color:#da3633;margin:4px 0">⬇️ SQL Write → Primary &nbsp;|&nbsp; ⬇️ SQL Read → Replica</div>
+
+<div class="zone zone-db">
+  <span class="zone-label" style="background:#2a0a0a;color:#f85149">🗃️ Layer 5 — Database (Minggu 1 & Server Backup)</span>
+  <div class="row">
+    <div class="node nc-pg-pri" style="flex:2">
+      <div class="node-title"><span class="node-icon">🔴</span> PostgreSQL 16 PRIMARY
+        <span class="badge" style="background:#2a0a0a;color:#f85149">WRITE</span>
+      </div>
+      <div class="ip">172.20.0.2 | host: :5434</div>
+      <div class="sub">Container: sehatkini-db-primary</div>
+      <div class="sub">PGDATA: /var/lib/postgresql/data/pgdata</div>
+      <div class="port">wal_level = replica</div>
+      <div class="sub">max_wal_senders = 5 | wal_keep_size = 128MB</div>
+      <div class="sub">synchronous_commit = on</div>
+      <div class="sub">Tables: pasien, dokter, konsultasi, rekam_medis, pengguna, audit_log</div>
+      <div class="ram">RAM limit: 512 MB | CPU: 1.0 core</div>
+      <div class="sub">Volume: dbdata_primary (persist)</div>
+    </div>
+    <div class="node nc-pg-rep" style="flex:2">
+      <div class="node-title"><span class="node-icon">🟢</span> PostgreSQL 16 REPLICA
+        <span class="badge" style="background:#0a1a0a;color:#3fb950">READ-ONLY</span>
+      </div>
+      <div class="ip">172.20.0.3 | host: :5435</div>
+      <div class="sub">Container: sehatkini-db-replica</div>
+      <div class="sub">hot_standby = on</div>
+      <div class="sub">pg_basebackup dari primary saat boot</div>
+      <div class="sub">WAL streaming: replikator@primary:5432</div>
+      <div class="sub">max_standby_streaming_delay = 30s</div>
+      <div class="sub">Failover: matikan primary → replica baca tetap jalan</div>
+      <div class="ram">RAM limit: 256 MB | CPU: 0.5 core</div>
+      <div class="sub">Volume: dbdata_replica (persist)</div>
+    </div>
+    <div class="col" style="flex:1">
+      <div class="node nc-monitor">
+        <div class="node-title"><span class="node-icon">📡</span> Replica Monitor</div>
+        <div class="sub">pg_stat_replication setiap 15s</div>
+        <div class="sub">sent_lsn vs replay_lsn lag</div>
+        <div class="sub">profile: monitor</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SHARDING LAYER -->
+<div style="text-align:center;font-size:20px;color:#3fb950;margin:4px 0">⬇️ HASH partition by pasien_id (konsultasi & rekam_medis)</div>
+
+<div class="zone zone-shard">
+  <span class="zone-label" style="background:#0a1f0a;color:#3fb950">🔪 Layer 5b — Database Sharding (4 Partisi)</span>
+  <div class="row">
+    <div class="node nc-shard">
+      <div class="node-title"><span class="node-icon">🟩</span> konsultasi_shard_0</div>
+      <div class="ip">172.24.0.2 (db-shard)</div>
+      <div class="sub">HASH(pasien_id) % 4 == 0</div>
+      <div class="sub">~25% data konsultasi</div>
+    </div>
+    <div class="node nc-shard">
+      <div class="node-title"><span class="node-icon">🟩</span> konsultasi_shard_1</div>
+      <div class="ip">172.24.0.2 (db-shard)</div>
+      <div class="sub">HASH(pasien_id) % 4 == 1</div>
+      <div class="sub">~25% data konsultasi</div>
+    </div>
+    <div class="node nc-shard">
+      <div class="node-title"><span class="node-icon">🟩</span> konsultasi_shard_2</div>
+      <div class="ip">172.24.0.2 (db-shard)</div>
+      <div class="sub">HASH(pasien_id) % 4 == 2</div>
+      <div class="sub">~25% data konsultasi</div>
+    </div>
+    <div class="node nc-shard">
+      <div class="node-title"><span class="node-icon">🟩</span> konsultasi_shard_3</div>
+      <div class="ip">172.24.0.2 (db-shard)</div>
+      <div class="sub">HASH(pasien_id) % 4 == 3</div>
+      <div class="sub">~25% data konsultasi</div>
+    </div>
+  </div>
+  <div style="margin-top:8px;font-size:10.5px;color:#8b949e">
+    + Shard yang sama diterapkan ke tabel <code>rekam_medis</code> · View: <code>v_shard_stats</code> · Monitor: shard-monitor (profile=monitor) · API port: :3002
+  </div>
+</div>
+
+<!-- MICROSERVICES LAYER -->
+<div style="text-align:center;font-size:20px;color:#26c6da;margin:4px 0">⬆️ Partial Failure Simulation (Minggu 4)</div>
+
+<div class="zone zone-micro">
+  <span class="zone-label" style="background:#0a1f1f;color:#26c6da">🔧 Layer 6 — Microservices</span>
+  <div class="row">
+    <div class="node nc-micro" style="flex:2">
+      <div class="node-title"><span class="node-icon">🛍️</span> frontend_katalog (Nginx)
+        <span class="badge" style="background:#0a1f1f;color:#26c6da">PUBLIC</span>
+      </div>
+      <div class="ip">172.21.0.2 | host: :8080</div>
+      <div class="sub">Serve: index.html + katalog.json</div>
+      <div class="sub">Network: public_net + internal_net</div>
+      <div class="sub">fetch() ke backend_pembayaran</div>
+      <div class="ram">RAM: 256 MB | CPU: 1.0 core</div>
+      <div class="sub">Degradasi anggun: tombol "Beli" abu-abu jika backend mati</div>
+    </div>
+    <div class="node nc-micro" style="flex:2">
+      <div class="node-title"><span class="node-icon">💳</span> backend_pembayaran (Node.js)
+        <span class="badge" style="background:#1a0a0a;color:#f85149">INTERNAL</span>
+      </div>
+      <div class="ip">172.22.0.3 (internal_net only)</div>
+      <div class="sub">Tidak ada port ke luar (isolasi)</div>
+      <div class="sub">Network: internal_net saja</div>
+      <div class="sub">restart: "no" (agar tetap mati saat demo)</div>
+      <div class="ram">RAM: 128 MB | CPU: 0.5 core</div>
+      <div class="sub">Simulasi: docker stop backend_pembayaran</div>
+    </div>
+  </div>
+</div>
+
+<hr class="sep">
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 3 — ALIRAN DATA
+════════════════════════════════════════════════════════════════ -->
+<p class="section-h">③ Arah Aliran Data</p>
+
+<div class="arrows-section">
+<table class="flow-table">
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Minggu / Fitur</th>
+      <th>Aliran Data (dari → ke)</th>
+      <th>Protokol / Port</th>
+      <th>Keterangan</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>🔑 Auth Login</td>
+      <td>Client <span class="arrow-sym">→</span> Nginx :3001 <span class="arrow-sym">→</span> API :3000 <span class="arrow-sym">→</span> Redis (rate limit) <span class="arrow-sym">→</span> PG Primary (crypt verify) <span class="arrow-sym">→</span> JWT token</td>
+      <td>HTTP POST <code>/auth/login</code></td>
+      <td>Rate limit 8 req/menit/IP via Redis shared. Fallback in-memory jika Redis off.</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>📖 Read Data (Cache MISS)</td>
+      <td>Client <span class="arrow-sym">→</span> Nginx <span class="arrow-sym">→</span> API <span class="arrow-sym">→</span> Redis GET (null) <span class="arrow-sym">→</span> PG Replica SELECT <span class="arrow-sym">→</span> Redis SET <span class="arrow-sym">→</span> Client <code>X-Cache: MISS</code></td>
+      <td>HTTP GET <code>/api/pasien</code></td>
+      <td>Baca dari replica untuk scale-out baca. Hasil disimpan di Redis TTL 60s.</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>⚡ Read Data (Cache HIT)</td>
+      <td>Client <span class="arrow-sym">→</span> Nginx <span class="arrow-sym">→</span> API <span class="arrow-sym">→</span> Redis GET (data) <span class="arrow-sym">→</span> Client <code>X-Cache: HIT</code></td>
+      <td>HTTP GET <code>/api/pasien</code></td>
+      <td>DB tidak disentuh. Response &lt;50ms. PG CPU ≈ 0–2%.</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>✏️ Write Data</td>
+      <td>Client <span class="arrow-sym">→</span> Nginx <span class="arrow-sym">→</span> API <span class="arrow-sym">→</span> PG Primary INSERT <span class="arrow-sym">→</span> Redis cacheDel (invalidate) <span class="arrow-sym">→</span> 201 Created</td>
+      <td>HTTP POST <code>/api/konsultasi</code></td>
+      <td>Tulis selalu ke Primary. Invalidasi cache terkait setelah sukses.</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>🔪 Sharded Write</td>
+      <td>Client <span class="arrow-sym">→</span> API <span class="arrow-sym">→</span> shardOf(pasien_id) % 4 <span class="arrow-sym">→</span> INSERT INTO konsultasi_shard_N <span class="arrow-sym">→</span> PG :5433</td>
+      <td>HTTP POST <code>/api/konsultasi</code> + SHARD_COUNT=4</td>
+      <td>Routing oleh API: hex(pasien_id[0:8]) % 4. Query planner prune scan.</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>🔄 WAL Streaming (Replikasi)</td>
+      <td>PG Primary <span class="arrow-sym">→</span> WAL stream <span class="arrow-sym">→</span> PG Replica (pg_stat_replication)</td>
+      <td>PostgreSQL replication protocol :5432</td>
+      <td>User replikator, pg_basebackup saat boot replica. Monitor: sent_lsn vs replay_lsn.</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>🐝 Swarm Failover (Minggu 1)</td>
+      <td>Node 2 mati <span class="arrow-sym">→</span> Swarm Manager deteksi <span class="arrow-sym">→</span> reschedule container ke Node 1/3 <span class="arrow-sym">→</span> 500 VU tetap terlayani</td>
+      <td>Docker Swarm RAFT consensus</td>
+      <td>DB tetap di Manager Node (constraint). API replicas dipindah otomatis.</td>
+    </tr>
+    <tr>
+      <td>8</td>
+      <td>📈 Auto Scale (Minggu 2)</td>
+      <td>autoscale.ps1 baca docker stats CPU <span class="arrow-sym">→</span> CPU &gt;50% → scale up +2 replika <span class="arrow-sym">→</span> CPU &lt;20% → scale down -1 replika</td>
+      <td>docker compose up --scale api=N</td>
+      <td>Cek setiap 5 detik. Min 1, Max 10 replika. Redis shared state.</td>
+    </tr>
+    <tr>
+      <td>9</td>
+      <td>🧱 Resource Isolation (Minggu 3)</td>
+      <td>1000 VU <span class="arrow-sym">→</span> API container (CPU mentok 50%, MEM ≤256MB) <span class="arrow-sym">→</span> Host OS tidak terpengaruh</td>
+      <td>cgroups via Docker deploy.resources.limits</td>
+      <td>cpus: '0.5', memory: 256M. docker stats membuktikan isolasi.</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>💥 Partial Failure (Minggu 4)</td>
+      <td>1000 VU <span class="arrow-sym">→</span> frontend_katalog (tetap hidup) <span class="arrow-sym">→</span> fetch() ke backend_pembayaran (gagal/timeout) <span class="arrow-sym">→</span> UI degradasi anggun (tombol abu-abu)</td>
+      <td>HTTP internal_net / CORS</td>
+      <td>frontend tidak return 500. Nginx/katalog tetap melayani. No cascade failure.</td>
+    </tr>
+    <tr>
+      <td>11</td>
+      <td>🌐 CDN Edge (Minggu 6)</td>
+      <td>1000 VU GET /media/* <span class="arrow-sym">→</span> Edge Nginx :8081 → cache HIT: langsung dari RAM (200MB) <br>cache MISS: Edge <span class="arrow-sym">→</span> Origin :9001 <span class="arrow-sym">→</span> Edge cache <span class="arrow-sym">→</span> Client</td>
+      <td>HTTP proxy_cache (Nginx)</td>
+      <td>cache_lock: 1 req ke origin saat stampede. Origin I/O ≈ 0 saat HIT. TTL 1 jam.</td>
+    </tr>
+    <tr>
+      <td>12</td>
+      <td>🔵 Ringkasan Dashboard</td>
+      <td>Client <span class="arrow-sym">→</span> API <span class="arrow-sym">→</span> Redis GET ringkasan → HIT/MISS <span class="arrow-sym">→</span> PG Replica SELECT v_ringkasan</td>
+      <td>GET <code>/api/ringkasan</code> (staff only)</td>
+      <td>View: total_pasien, dokter_online, konsultasi_aktif, total_rekam_medis.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<hr class="sep">
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 4 — RAM BUDGET
+════════════════════════════════════════════════════════════════ -->
+<p class="section-h">④ Budget RAM — On-Premise Laptop ≤ 7.3 GB</p>
+
+<div class="ram-table">
+  <div class="ram-row">
+    <div class="ram-label">OS + Docker Desktop (overhead)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:27%;background:#30363d"></div></div>
+    <div class="ram-val">~2000 MB</div>
+  </div>
+  <div class="ram-row">
+    <div class="ram-label">PostgreSQL Primary (1×)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:7%;background:#da3633"></div></div>
+    <div class="ram-val">512 MB</div>
+  </div>
+  <div class="ram-row">
+    <div class="ram-label">PostgreSQL Replica (1×)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:3.5%;background:#56d364"></div></div>
+    <div class="ram-val">256 MB</div>
+  </div>
+  <div class="ram-row">
+    <div class="ram-label">API Node.js (maks 10 replika × 256 MB)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:35%;background:#1f6feb"></div></div>
+    <div class="ram-val">2560 MB</div>
+  </div>
+  <div class="ram-row">
+    <div class="ram-label">Nginx LB (1×)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:0.9%;background:#388bfd"></div></div>
+    <div class="ram-val">64 MB</div>
+  </div>
+  <div class="ram-row">
+    <div class="ram-label">Redis (1×)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:1.3%;background:#d29922"></div></div>
+    <div class="ram-val">96 MB</div>
+  </div>
+  <div class="ram-row">
+    <div class="ram-label">CDN Edge Nginx (1×)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:1.3%;background:#3fb950"></div></div>
+    <div class="ram-val">~96 MB</div>
+  </div>
+  <div class="ram-row">
+    <div class="ram-label">k6 Load Tester + buffer sistem</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:16%;background:#8957e5"></div></div>
+    <div class="ram-val">~1200 MB</div>
+  </div>
+  <div class="ram-row" style="border-top:1px solid #21262d;padding-top:8px;margin-top:4px">
+    <div class="ram-label" style="font-weight:700;color:#58a6ff">TOTAL (worst case, 10 API replika)</div>
+    <div class="ram-bar-bg"><div class="ram-bar" style="width:92%;background:linear-gradient(90deg,#1f6feb,#56d364)"></div></div>
+    <div class="ram-val" style="color:#56d364;font-weight:700">≈ 6784 MB ✅</div>
+  </div>
+  <div style="font-size:10px;color:#8b949e;margin-top:6px">Sisa buffer: ~500 MB · Normal ops (1–3 API replika) ≈ 3700 MB · Semua angka dari deploy.resources.limits di docker-compose files</div>
+</div>
+
+<hr class="sep">
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 5 — WEEKLY DEMO TIMELINE
+════════════════════════════════════════════════════════════════ -->
+<p class="section-h">⑤ Timeline Demo Mingguan (1–1000 VU)</p>
+
+<div class="timeline">
+  <div class="week-card w1">
+    <h3>📅 Minggu 1 — Disaster Recovery</h3>
+    <div><b>Stack:</b> docker-compose.swarm.yml</div>
+    <div><b>Beban:</b> 500 VU (k6)</div>
+    <div><b>Aksi:</b> Cabut Node 2 saat load test</div>
+    <div><b>Indikator:</b> docker service ps → container pindah ke Node 1/3</div>
+    <div style="color:#56d364">✅ 500 VU tetap terlayani tanpa down berkepanjangan</div>
+  </div>
+  <div class="week-card w2">
+    <h3>📅 Minggu 2 — Auto Scaling</h3>
+    <div><b>Stack:</b> docker-compose.scale.yml</div>
+    <div><b>Beban:</b> Ramp 1 → 1000 VU (loadtest-ramp.js)</div>
+    <div><b>Aksi:</b> scale api=1 → 1000 VU crash → scale api=10</div>
+    <div><b>Script:</b> autoscale.ps1 (CPU &gt;50% → +2 replika)</div>
+    <div style="color:#56d364">✅ Response Time turun drastis setelah scale=10</div>
+  </div>
+  <div class="week-card w3">
+    <h3>📅 Minggu 3 — Docker Isolation</h3>
+    <div><b>Stack:</b> docker-compose.yml</div>
+    <div><b>Beban:</b> 1000 VU brutal (loadtest.js)</div>
+    <div><b>Aksi:</b> docker stats → CPU container ≤50%</div>
+    <div><b>Limit:</b> cpus:0.5, memory:256M</div>
+    <div style="color:#56d364">✅ Host OS tidak hang, isolasi terbukti</div>
+  </div>
+  <div class="week-card w4">
+    <h3>📅 Minggu 4 — Microservices</h3>
+    <div><b>Stack:</b> microservices/docker-compose.yml</div>
+    <div><b>Beban:</b> 1000 VU ke frontend_katalog :8080</div>
+    <div><b>Aksi:</b> docker stop backend_pembayaran</div>
+    <div><b>Indikator:</b> UI degradasi anggun (bukan 500 error)</div>
+    <div style="color:#56d364">✅ Partial failure, katalog tetap hidup</div>
+  </div>
+  <div class="week-card w5">
+    <h3>📅 Minggu 5 — Redis Caching</h3>
+    <div><b>Stack:</b> docker-compose.cache.yml</div>
+    <div><b>Beban:</b> 1000 VU (loadtest-cache.js)</div>
+    <div><b>Tahap 1:</b> REDIS_URL kosong → DB CPU 100%</div>
+    <div><b>Tahap 2:</b> --profile cache → DB CPU 0–2%</div>
+    <div style="color:#56d364">✅ Response &lt;50ms, DB hampir idle</div>
+  </div>
+  <div class="week-card w6">
+    <h3>📅 Minggu 6 — CDN + Sharding</h3>
+    <div><b>CDN Stack:</b> cdn-edge/docker-compose.yml</div>
+    <div><b>Shard Stack:</b> docker-compose.shard.yml</div>
+    <div><b>Beban CDN:</b> 1000 VU GET /media/* (loadtest-cdn.js)</div>
+    <div><b>Beban Shard:</b> SHARD_COUNT=4 (loadtest-shard.js)</div>
+    <div style="color:#56d364">✅ Origin I/O≈0 saat HIT · 4 partisi DB merata</div>
+  </div>
+</div>
+
+<hr class="sep">
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 6 — SERVER BACKUP (REPLICA) DETAIL
+════════════════════════════════════════════════════════════════ -->
+<p class="section-h">⑥ Server Backup — PostgreSQL Streaming Replication</p>
+
+<div class="zone zone-db" style="margin-bottom:12px">
+  <div class="row">
+    <div class="node nc-pg-pri" style="flex:2">
+      <div class="node-title"><span class="node-icon">🔴</span> PRIMARY (db-primary)</div>
+      <div class="sub">Container: sehatkini-db-primary</div>
+      <div class="sub">Mount: primary-postgresql.conf + primary-pg_hba.conf</div>
+      <div class="sub">Script init: replica-init.sh → CREATE ROLE replikator REPLICATION LOGIN</div>
+      <div class="sub">pg_hba: host replication replikator 0.0.0.0/0 scram-sha-256</div>
+      <div class="ip">Port 5434 (host) ↔ 5432 (container)</div>
+      <div class="sub">DATABASE_URL: postgres://postgres:postgres@db-primary:5432/sehatkini</div>
+    </div>
+    <div style="display:flex;align-items:center;font-size:24px;color:#d29922;padding:0 10px">⇒ WAL ⇒</div>
+    <div class="node nc-pg-rep" style="flex:2">
+      <div class="node-title"><span class="node-icon">🟢</span> REPLICA / SERVER BACKUP (db-replica)</div>
+      <div class="sub">Container: sehatkini-db-replica</div>
+      <div class="sub">Boot: pg_basebackup -h db-primary -U replikator -R</div>
+      <div class="sub">Mode: hot_standby=on (READ-ONLY queries)</div>
+      <div class="sub">Failover test: stop primary → replica tetap terima SELECT</div>
+      <div class="ip">Port 5435 (host) ↔ 5432 (container)</div>
+      <div class="sub">DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini</div>
+    </div>
+    <div class="node nc-monitor" style="flex:1">
+      <div class="node-title"><span class="node-icon">📡</span> Replica Monitor</div>
+      <div class="sub">Cek setiap 15 detik:</div>
+      <div class="sub">pg_stat_replication</div>
+      <div class="sub">sent_lsn vs replay_lsn</div>
+      <div class="sub">replication_lag (bytes)</div>
+      <div class="sub">Profile: monitor</div>
+    </div>
+  </div>
+  <div style="margin-top:10px;font-size:10.5px;color:#8b949e">
+    API routing: <b>tulis</b> → DATABASE_URL (primary) · <b>baca</b> → DATABASE_REPLICA_URL (replica) · <b>?fresh=1</b> → paksa baca dari primary
+  </div>
+</div>
+
+<div style="text-align:center;margin-top:20px;font-size:10px;color:#30363d">
+  SehatKini Architecture Diagram — Generated from source files · On-Premise Docker Swarm · 100% Local (No Cloud)
+</div>
+
+</body>
+</html>

@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Arsitektur SehatKini — Live Diagram</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d1117; color: #e6edf3; font-family: 'Segoe UI', Arial, sans-serif; padding: 20px; }
+  h1 { text-align: center; color: #58a6ff; font-size: 22px; margin-bottom: 6px; }
+  .sub { text-align: center; color: #8b949e; font-size: 12px; margin-bottom: 20px; }
+  .tab-bar { display: flex; gap: 8px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+  .tab { padding: 8px 18px; border-radius: 20px; border: 1px solid #30363d; background: #161b22;
+         color: #8b949e; cursor: pointer; font-size: 12px; transition: all 0.2s; }
+  .tab.active { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; }
+  .tab:hover:not(.active) { border-color: #58a6ff; color: #58a6ff; }
+  .diagram { display: none; background: #161b22; border: 1px solid #21262d; border-radius: 12px;
+             padding: 20px; overflow-x: auto; }
+  .diagram.active { display: block; }
+  .mermaid { min-width: 800px; }
+  .note { background: #1f2937; border-left: 3px solid #58a6ff; padding: 10px 14px;
+          border-radius: 4px; font-size: 11px; color: #c9d1d9; margin-bottom: 14px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<h1>🏥 Arsitektur SehatKini — Live Diagram</h1>
+<p class="sub">On-Premise · Docker Swarm · 2 Laptop · Semua Aliran Data</p>
+
+<div class="tab-bar">
+  <div class="tab active" onclick="show(0)">🗺️ Peta Jaringan Lengkap</div>
+  <div class="tab" onclick="show(1)">🔑 Alur Login & Data</div>
+  <div class="tab" onclick="show(2)">💥 Failover Laptop B Mati</div>
+  <div class="tab" onclick="show(3)">🔄 Server Backup (WAL)</div>
+</div>
+
+<!-- TAB 0: PETA JARINGAN -->
+<div class="diagram active" id="d0">
+<div class="note">📌 Diagram ini menampilkan seluruh komponen: Router, 2 Laptop, CDN, Load Balancer, 10 replika API, Redis, DB Primary, DB Replica (Backup), 4 Shard, dan Microservices. Semua panah berlabel jelas.</div>
+<div class="mermaid">
+graph TB
+    classDef client  fill:#1a1a2e,stroke:#9a76db,color:#e0e0ff
+    classDef cdn     fill:#0a1a0a,stroke:#3fb950,color:#90ee90
+    classDef lb      fill:#0a0a2a,stroke:#1f6feb,color:#87ceeb
+    classDef api     fill:#002200,stroke:#238636,color:#90ee90
+    classDef redis   fill:#1a1000,stroke:#d29922,color:#ffd700
+    classDef dbpri   fill:#2a0000,stroke:#da3633,color:#ffaaaa
+    classDef dbrep   fill:#002200,stroke:#2ea043,color:#90ee90
+    classDef shard   fill:#001a00,stroke:#3fb950,color:#98fb98
+    classDef micro   fill:#001a1a,stroke:#26c6da,color:#87d7ff
+    classDef origin  fill:#0a0a1a,stroke:#8957e5,color:#d8b4fe
+    classDef router  fill:#1a0a00,stroke:#ffa657,color:#ffd700
+    classDef info    fill:#111,stroke:#30363d,color:#8b949e
+
+    ROUTER["🌐 ROUTER
+    ───────────────
+    Gateway: 192.168.1.1
+    Net: 192.168.1.0/24"]:::router
+
+    subgraph KLIEN["KLIEN"]
+        K6["🧪 k6
+        1–1000 VU
+        loadtest.js"]:::client
+        MOB["📱 Mobile
+        Expo Go
+        React Native"]:::client
+        BR["💻 Browser
+        curl / Postman"]:::client
+    end
+
+    subgraph LA["💻 LAPTOP A — MANAGER — 192.168.1.10 — RAM 8GB"]
+
+      subgraph CDN["CDN Edge — 172.23.0.0/24"]
+        EDGE["⚡ Nginx Edge Cache
+        IP: 172.23.0.2 | Port: 8080
+        CPU: 0.5 core | RAM: 128MB
+        Cache 200MB tmpfs TTL 1jam
+        GET /media/* → HIT dari RAM
+        MISS → ambil dari Origin"]:::cdn
+        ORI["🗄️ Origin Server
+        IP: 172.23.0.3 | Port: 8081
+        CPU: 0.3 core | RAM: 64MB
+        File statis 5MB
+        Hanya dilayani saat MISS"]:::origin
+      end
+
+      subgraph LBZ["Load Balancer — 10.0.0.2"]
+        LB["🔀 Nginx LB
+        IP: 10.0.0.2 | Port: 3001
+        CPU: 0.5 core | RAM: 64MB
+        Round Robin ke replika sehat
+        proxy_set_header X-Real-IP"]:::lb
+        SW["🐝 Swarm Ingress
+        Overlay: sehatkini-net
+        RAFT consensus heartbeat 5s
+        Node mati → reschedule
+        container otomatis < 30 detik"]:::lb
+      end
+
+      subgraph APIZ["API Layer — 10.0.0.10–19 | CPU 0.5c RAM 256MB masing-masing"]
+        A1["⚙️ API-1
+        10.0.0.10
+        Normal ops"]:::api
+        A2["⚙️ API-2
+        10.0.0.11
+        Normal ops"]:::api
+        A3["⚙️ API-3
+        10.0.0.12
+        Normal ops"]:::api
+        A4["⚙️ API-4
+        10.0.0.13
+        Scale-up
+        CPU>50%"]:::api
+        A5["⚙️ API-5
+        10.0.0.14"]:::api
+        A6["⚙️ API-6
+        10.0.0.15"]:::api
+        A7["⚙️ API-7
+        10.0.0.16"]:::api
+        A8["⚙️ API-8
+        10.0.0.17"]:::api
+        A9["⚙️ API-9
+        10.0.0.18"]:::api
+        A10["⚙️ API-10
+        10.0.0.19
+        MAX scale
+        Total 10×256
+        =2560MB"]:::api
+        AS["📈 autoscale.ps1
+        Cek CPU tiap 5 detik
+        CPU>50% → +2 replika
+        CPU<20% → -1 replika
+        Min 1 | Max 10
+        docker service scale N"]:::lb
+      end
+
+      subgraph RZ["Cache — Redis"]
+        RD["🔴 Redis 7
+        IP: 10.0.0.6 | Port: 6379
+        CPU: 0.2 core | RAM: 96MB
+        maxmem 64MB allkeys-lru
+        Keys: list:*:*, ringkasan
+        ratelimit:login:{IP}
+        Shared semua replika API
+        Tahap1: off → DB CPU 100%
+        Tahap2: on → respon <50ms"]:::redis
+      end
+
+      subgraph DBZ["Database — 172.20.0.0/24"]
+        PRI["🔴 PostgreSQL PRIMARY
+        IP: 172.20.0.2 | Port: 5434
+        CPU: 1.0 core | RAM: 512MB
+        WRITE: INSERT/UPDATE/DELETE
+        READ: SELECT + auth login
+        wal_level=replica
+        max_wal_senders=5
+        Tables: pasien,dokter,
+        konsultasi,rekam_medis,
+        pengguna,audit_log"]:::dbpri
+        REP["🟢 PostgreSQL REPLICA
+        SERVER BACKUP / CADANGAN
+        IP: 172.20.0.3 | Port: 5435
+        CPU: 0.5 core | RAM: 256MB
+        READ ONLY Hot Standby
+        pg_basebackup saat boot
+        WAL streaming real-time
+        Jika PRIMARY mati:
+        data tetap ada di sini
+        SELECT masih bisa jalan"]:::dbrep
+      end
+
+      subgraph SHZ["Sharding — 172.24.0.0/24"]
+        SHDB["🗄️ DB Shard
+        IP: 172.24.0.2 | Port: 5433
+        CPU: 1.0 core | RAM: 512MB
+        HASH partition 4 shard
+        HASH pasien_id mod 4"]:::shard
+        S0["🟩 Shard-0
+        konsultasi_shard_0
+        rekam_medis_shard_0
+        hash%4==0 ~25%"]:::shard
+        S1["🟩 Shard-1
+        konsultasi_shard_1
+        rekam_medis_shard_1
+        hash%4==1 ~25%"]:::shard
+        S2["🟩 Shard-2
+        konsultasi_shard_2
+        rekam_medis_shard_2
+        hash%4==2 ~25%"]:::shard
+        S3["🟩 Shard-3
+        konsultasi_shard_3
+        rekam_medis_shard_3
+        hash%4==3 ~25%"]:::shard
+      end
+
+      subgraph MCZ["Microservices — 172.21-22.0.0/24"]
+        FE["🛍️ frontend_katalog
+        IP: 172.21.0.2 | Port: 8082
+        CPU: 1.0 core | RAM: 256MB
+        public_net + internal_net
+        Tetap hidup walau backend mati
+        Degradasi anggun: tombol abu2"]:::micro
+        BE["💳 backend_pembayaran
+        IP: 172.22.0.3
+        CPU: 0.5 core | RAM: 128MB
+        internal_net ONLY
+        Tidak ada port keluar
+        docker stop untuk simulasi"]:::micro
+      end
+
+      RAM_A["📊 RAM LAPTOP A
+      Nginx: 64MB | API×10: 2560MB
+      Redis: 96MB | PG Pri: 512MB
+      PG Rep: 256MB | CDN: 128MB
+      Origin: 64MB | Micro: 384MB
+      OS+Docker: 1500MB
+      TOTAL: ~5564MB ✅ < 8GB"]:::info
+    end
+
+    subgraph LB2["💻 LAPTOP B — WORKER — 192.168.1.11 — RAM 8GB"]
+      B1["⚙️ API Replika-2
+      IP: 10.0.0.11
+      CPU: 0.5 core | RAM: 256MB
+      Jalan di Laptop B
+      Laptop B mati → Swarm
+      pindahkan ke Laptop A
+      otomatis < 30 detik"]:::api
+      B2["⚙️ API Replika-3
+      IP: 10.0.0.12
+      CPU: 0.5 core | RAM: 256MB
+      JWT stateless:
+      token tetap valid
+      pindah node = tidak logout"]:::api
+      RAM_B["📊 RAM LAPTOP B
+      API×2: 512MB
+      OS+Docker: 1500MB
+      TOTAL: ~2012MB ✅
+      Sisa: ~5988MB"]:::info
+    end
+
+    %% Klien → Router
+    K6  -->|"HTTP 1-1000VU\nke 192.168.1.10:3001"| ROUTER
+    MOB -->|"HTTP ke :3001"| ROUTER
+    BR  -->|"HTTP ke :3001\natau :8080 CDN"| ROUTER
+
+    %% Router → titik masuk
+    ROUTER -->|"GET /media/*\nmenuju CDN :8080"| EDGE
+    ROUTER -->|"POST /auth/login\nGET /api/*\nmenuju LB :3001"| LB
+
+    %% CDN
+    EDGE -->|"Cache MISS:\nambil dari Origin\nlalu simpan di RAM"| ORI
+    EDGE -->|"Cache HIT:\nkirim dari RAM\n< 5ms\nOrigin tidak disentuh"| ROUTER
+
+    %% LB → Swarm → API
+    LB -->|"Round Robin\nke replika sehat"| SW
+    SW -->|"ke Laptop A"| A1
+    SW -->|"ke Laptop A"| A2
+    SW -->|"ke Laptop A"| A3
+    SW -->|"scale-up\nCPU>50%"| A4
+    SW -->|"scale 5"| A5
+    SW -->|"scale 6"| A6
+    SW -->|"scale 7"| A7
+    SW -->|"scale 8"| A8
+    SW -->|"scale 9"| A9
+    SW -->|"scale 10 MAX"| A10
+    SW -->|"ke Laptop B"| B1
+    SW -->|"ke Laptop B"| B2
+    AS -->|"docker service scale\nCPU>50% +2rep\nCPU<20% -1rep"| SW
+
+    %% API → Redis
+    A1 -->|"rate limit cek\ncacheGet/Set/Del"| RD
+    A2 -->|"Redis shared\nsemua replika"| RD
+    B1 -->|"Redis via\noverlay net"| RD
+    B2 -->|"Redis via\noverlay net"| RD
+
+    %% Redis → DB (miss)
+    RD -->|"Cache MISS:\nquery ke DB Primary"| PRI
+
+    %% API → DB Primary (WRITE)
+    A1 -->|"WRITE: INSERT/UPDATE/DELETE\nlogin: SELECT+bcrypt verify"| PRI
+    A2 -->|"WRITE ke Primary"| PRI
+    B1 -->|"WRITE ke Primary\nvia overlay"| PRI
+    B2 -->|"WRITE ke Primary\nvia overlay"| PRI
+
+    %% API → DB Replica (READ)
+    A1 -->|"READ: SELECT query\nGET /api/* response"| REP
+    A2 -->|"READ ke Replica"| REP
+    B1 -->|"READ ke Replica\nvia overlay"| REP
+    B2 -->|"READ ke Replica\nvia overlay"| REP
+
+    %% WAL Replication
+    PRI -->|"WAL Streaming\nreal-time\nlag hampir 0 detik\nsemua data tersalin"| REP
+
+    %% API → Shard
+    A1 -->|"SHARD_COUNT=4\nshardOf pasien_id % 4\nINSERT ke shard_N"| SHDB
+    SHDB -->|"hash%4==0"| S0
+    SHDB -->|"hash%4==1"| S1
+    SHDB -->|"hash%4==2"| S2
+    SHDB -->|"hash%4==3"| S3
+
+    %% Microservices
+    A1 -->|"request pembayaran"| FE
+    FE -->|"fetch internal\njika mati: tombol abu2\ntidak error 500"| BE
+
+    %% Failover
+    B1 -.->|"💥 Laptop B MATI\nSwarm pindahkan\nke Laptop A otomatis"| SW
+    B2 -.->|"JWT stateless\ntidak logout"| SW
+</div>
+</div>
+
+<!-- TAB 1: ALUR LOGIN & DATA -->
+<div class="diagram" id="d1">
+<div class="note">📌 Diagram ini menunjukkan alur lengkap: login (cek rate limit Redis → verify bcrypt di DB), baca data (cache HIT/MISS), dan tulis data (INSERT + WAL + invalidasi cache). Load Balancer terhubung ke DB lewat API.</div>
+<div class="mermaid">
+sequenceDiagram
+    actor User as 👤 User
+    participant Router as 🌐 Router
+    participant LB as 🔀 Nginx LB :3001
+    participant API as ⚙️ API Replika
+    participant Redis as 🔴 Redis :6379
+    participant DBPri as 🔴 DB Primary
+    participant DBRep as 🟢 DB Replica
+
+    Note over User,DBRep: ══ ALUR LOGIN ══
+
+    User->>Router: POST /auth/login body username+password
+    Router->>LB: Teruskan ke port 3001
+    LB->>API: Round Robin ke replika tersedia
+    Note over LB,API: LB tidak terhubung DB langsung<br/>LB hanya teruskan ke API
+
+    API->>Redis: GET ratelimit:login:192.168.1.x
+    Redis-->>API: counter = N
+
+    alt Counter >= 8 kali dalam 1 menit
+        API-->>User: 429 Too Many Requests
+    else Counter OK lanjut
+        API->>DBPri: SELECT id,nama,peran FROM pengguna<br/>WHERE username=$1<br/>AND password_hash=crypt($2,hash)
+        Note over API,DBPri: Login SELALU ke DB Primary<br/>bukan ke Replica
+        DBPri-->>API: row user / kosong
+
+        alt User tidak ditemukan
+            API->>Redis: INCR ratelimit:login:IP
+            API-->>User: 401 Username atau password salah
+        else User ditemukan
+            API->>API: Buat JWT HMAC-SHA256<br/>exp 12 jam payload sub+peran
+            API-->>User: 200 OK token + user info
+            Note over User: Token disimpan di klien<br/>TIDAK ada session di server
+        end
+    end
+
+    Note over User,DBRep: ══ ALUR BACA DATA ══
+
+    User->>LB: GET /api/pasien Header Bearer token
+    LB->>API: ke replika manapun stateless
+    API->>API: Verify JWT HMAC-SHA256 lokal<br/>tanpa akses DB atau Redis
+
+    alt Token invalid atau expired
+        API-->>User: 401 Sesi tidak valid
+    else Token valid
+        API->>Redis: GET list:pasien:50:0
+        Redis-->>API: data ada atau null
+
+        alt Cache HIT
+            API-->>User: 200 OK data X-Cache HIT<br/>respon kurang dari 50ms<br/>DB sama sekali tidak disentuh
+        else Cache MISS
+            API->>DBRep: SELECT dari Replica bukan Primary<br/>baca selalu dari Replica
+            DBRep-->>API: rows data pasien
+            API->>Redis: SET list:pasien:50:0 TTL 60 detik
+            API-->>User: 200 OK data X-Cache MISS
+        end
+    end
+
+    Note over User,DBRep: ══ ALUR TULIS DATA ══
+
+    User->>API: POST /api/konsultasi Bearer token + body
+    API->>API: Verify JWT
+    API->>API: Cek SHARD_COUNT aktif<br/>shardOf pasien_id mod 4 sama N
+    API->>DBPri: INSERT INTO konsultasi_shard_N<br/>tulis SELALU ke Primary
+    DBPri-->>API: row baru berhasil
+    DBPri->>DBRep: WAL stream data baru real-time
+    API->>Redis: cacheDel list:konsultasi:*<br/>cacheDel ringkasan
+    API-->>User: 201 Created data baru
+</div>
+</div>
+
+<!-- TAB 2: FAILOVER -->
+<div class="diagram" id="d2">
+<div class="note">📌 Diagram ini menunjukkan apa yang terjadi saat Laptop B dimatikan: container otomatis pindah ke Laptop A, dan sesi pengguna tidak terputus karena JWT stateless.</div>
+<div class="mermaid">
+sequenceDiagram
+    participant User as 👤 User k6 500VU
+    participant SW as 🐝 Swarm Manager Laptop A
+    participant LB as 🔀 Nginx LB
+    participant LapA as 💻 Container Laptop A
+    participant LapB as 💻 Container Laptop B
+
+    Note over User,LapB: ══ KONDISI NORMAL ══
+    User->>LB: 500 VU request terus menerus
+    LB->>SW: distribusi request
+    SW->>LapA: request ke API replika-1 Laptop A
+    SW->>LapB: request ke API replika-2 Laptop B
+    LapA-->>User: 200 OK
+    LapB-->>User: 200 OK
+
+    Note over User,LapB: ══ LAPTOP B DIMATIKAN ══
+    LapB->>LapB: MATI cabut LAN atau shutdown
+
+    SW->>SW: Heartbeat dari Laptop B hilang
+    SW->>SW: Konfirmasi 5 detik tidak ada respon
+    SW->>SW: Tandai Laptop B sebagai DOWN
+    Note over SW: docker service ps tampilkan<br/>sehatkini_api.2 Failed Shutdown
+
+    Note over User: Error sesaat kurang dari 10 detik
+
+    SW->>LapA: Buat ulang container API-2<br/>di Laptop A
+    LapA->>LapA: Container baru Running
+
+    Note over User,LapB: ══ PULIH OTOMATIS ══
+    SW->>LapA: Semua request ke Laptop A sekarang
+    LapA-->>User: 200 OK kembali normal
+
+    Note over User: Token JWT lama MASIH VALID<br/>Tidak perlu login ulang<br/>Karena JWT stateless tidak ada<br/>session yang tersimpan di server
+</div>
+</div>
+
+<!-- TAB 3: SERVER BACKUP -->
+<div class="diagram" id="d3">
+<div class="note">📌 Diagram ini menunjukkan alur WAL Streaming dari Primary ke Replica, dan apa yang terjadi saat Primary (Master) dimatikan — data tetap aman di Replica.</div>
+<div class="mermaid">
+flowchart TD
+    subgraph INPUT["✏️ Operasi Tulis User"]
+        U["User POST data baru\nmisal tambah pasien"]
+        A["API replika\nterima request"]
+    end
+
+    subgraph PRIMARY["🔴 DB PRIMARY — MASTER — 172.20.0.2 — RAM 512MB"]
+        P1["Terima INSERT dari API"]
+        P2["Simpan ke disk Primary"]
+        P3["Tulis ke WAL log\nWrite-Ahead Log"]
+        P4["Konfirmasi ke API\n201 Created"]
+    end
+
+    subgraph STREAMING["🔄 WAL Streaming Real-time"]
+        W["WAL dikirim ke Replica\nprotokol replikasi PostgreSQL\nsent_lsn terus diperbarui\nreplay_lsn hampir sama\nlag mendekati 0 detik"]
+    end
+
+    subgraph REPLICA["🟢 DB REPLICA — SERVER BACKUP — 172.20.0.3 — RAM 256MB"]
+        R1["Terima WAL dari Primary"]
+        R2["Apply WAL ke disk Replica"]
+        R3["Data identik dengan Primary"]
+        R4["hot_standby = on\nSELECT query diterima\nINSERT ditolak read-only"]
+    end
+
+    subgraph FAILOVER["💥 Jika PRIMARY Laptop A MATI"]
+        F1["Primary tidak merespons\ndocker service scale db-primary=0"]
+        F2["Replica tetap hidup\ndata tidak hilang\nsemua sudah direplay"]
+        F3["API baca dari Replica\nDATABASE_REPLICA_URL aktif"]
+        F4["Cek data ada:\nSELECT FROM pasien\nORDER BY created_at DESC"]
+        F5["Promosi Replica jadi Primary:\ndocker exec db-replica\npg_ctl promote"]
+    end
+
+    U --> A --> P1 --> P2 --> P3 --> P4
+    P3 --> W --> R1 --> R2 --> R3 --> R4
+
+    P1 -->|"Primary mati"| F1
+    F1 --> F2 --> F3 --> F4 --> F5
+
+    style PRIMARY fill:#2a0000,stroke:#da3633,color:#ffaaaa
+    style REPLICA fill:#002200,stroke:#2ea043,color:#90ee90
+    style STREAMING fill:#1a1000,stroke:#d29922,color:#ffd700
+    style FAILOVER fill:#0a0a2a,stroke:#1f6feb,color:#87ceeb
+</div>
+</div>
+
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'dark',
+    themeVariables: {
+      background: '#0d1117',
+      primaryColor: '#1f6feb',
+      primaryTextColor: '#e6edf3',
+      primaryBorderColor: '#30363d',
+      lineColor: '#58a6ff',
+      secondaryColor: '#161b22',
+      tertiaryColor: '#21262d',
+      fontSize: '13px'
+    },
+    flowchart: { curve: 'basis', padding: 20 },
+    sequence: { actorMargin: 60, messageMargin: 30 }
+  });
+
+  function show(n) {
+    document.querySelectorAll('.diagram').forEach((d,i) => {
+      d.classList.toggle('active', i === n);
+    });
+    document.querySelectorAll('.tab').forEach((t,i) => {
+      t.classList.toggle('active', i === n);
+    });
+  }
+</script>
+</body>
+</html>

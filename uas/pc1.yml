@@ -1,0 +1,152 @@
+# ================================================================
+# PC1 — MASTER  (jalankan di Laptop A)
+# IP Laptop A: ganti PC1_IP di bawah sesuai hasil ipconfig
+# Jalankan: docker compose -f uas/pc1.yml up -d --build
+# ================================================================
+name: sk-pc1
+
+x-api: &api
+  build: { context: ../api }
+  environment:
+    DATABASE_URL:         postgres://postgres:postgres@db:5432/sehatkini
+    DATABASE_REPLICA_URL: postgres://postgres:postgres@db:5432/sehatkini
+    JWT_SECRET:           sehatkini-uas-2024-rahasia
+    REDIS_URL:            redis://redis:6379
+    CACHE_TTL_SEC:        "30"
+  depends_on:
+    db:    { condition: service_healthy }
+    redis: { condition: service_healthy }
+  restart: unless-stopped
+  stop_grace_period: 1s          # mati cepat saat docker stop
+  deploy:
+    resources:
+      limits: { cpus: "0.4", memory: 256M }
+
+services:
+
+  # ── GATEWAY (Nginx 1.28 — resolve dinamis) ──────────────────
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: sk-gw
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/gateway.conf:/etc/nginx/nginx.conf:ro
+    depends_on: [worker1, worker2]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 64M }
+    networks: [sk-net]
+
+  # ── CDN EDGE (cache aset statis) ────────────────────────────
+  cdn:
+    image: nginx:1.27-alpine
+    container_name: sk-cdn
+    ports:
+      - "8081:80"
+    volumes:
+      - ./nginx/cdn.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /var/cache/nginx:size=64m
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 96M }
+    networks: [sk-net]
+
+  # ── ORIGIN (file statis — foto dokter, banner) ───────────────
+  origin:
+    image: nginx:1.27-alpine
+    container_name: sk-origin
+    volumes:
+      - ./nginx/origin.conf:/etc/nginx/nginx.conf:ro
+      - ./web:/usr/share/nginx/html:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.1", memory: 32M }
+    networks: [sk-net]
+
+  # ── API WORKERS ──────────────────────────────────────────────
+  worker1:
+    <<: *api
+    container_name: sk-w1
+    networks: [sk-net]
+
+  worker2:
+    <<: *api
+    container_name: sk-w2
+    networks: [sk-net]
+
+  worker3:
+    <<: *api
+    container_name: sk-w3
+    profiles: [scale]
+    networks: [sk-net]
+
+  worker4:
+    <<: *api
+    container_name: sk-w4
+    profiles: [scale]
+    networks: [sk-net]
+
+  worker5:
+    <<: *api
+    container_name: sk-w5
+    profiles: [scale]
+    networks: [sk-net]
+
+  # ── REDIS ────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: sk-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru --save ""
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 96M }
+    networks: [sk-net]
+
+  # ── DATABASE PRIMARY ─────────────────────────────────────────
+  db:
+    image: postgres:16
+    container_name: sk-db
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB:       sehatkini
+      PGDATA:            /var/lib/postgresql/data/pgdata
+    ports:
+      - "5433:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ../database/sehatkini.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ../database/replica-init.sh:/docker-entrypoint-initdb.d/02-replica.sh:ro
+    command: >
+      postgres
+        -c listen_addresses=*
+        -c wal_level=replica
+        -c max_wal_senders=5
+        -c wal_keep_size=64
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sehatkini"]
+      interval: 5s
+      retries: 15
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.6", memory: 384M }
+    networks: [sk-net]
+
+networks:
+  sk-net:
+    driver: bridge
+
+volumes:
+  dbdata:
