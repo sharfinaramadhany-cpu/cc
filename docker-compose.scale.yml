@@ -44,7 +44,7 @@ services:
           memory: 256M
 
   api:
-    image: syakilaa/sehatkini-api:latest
+    build: ./api
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/sehatkini
       JWT_SECRET: sehatkini-demo-secret
@@ -57,7 +57,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '0.5'
+          cpus: '0.1'
           memory: 256M      # 10 replika × 256 MB = 2.560 MB maks
         reservations:
           cpus: '0.1'

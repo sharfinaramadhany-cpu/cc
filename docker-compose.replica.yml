@@ -49,6 +49,7 @@ services:
       postgres
         -c config_file=/etc/postgresql/postgresql.conf
         -c hba_file=/etc/postgresql/pg_hba.conf
+        -c listen_addresses=*
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d sehatkini"]
       interval: 5s

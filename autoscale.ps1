@@ -2,21 +2,22 @@
 # Script Auto Scaling otomatis untuk demo SehatKini
 # Cara pakai: jalankan di terminal terpisah sebelum load test dimulai
 
-$COMPOSE_FILE = "c:\Users\HP\Documents\SMT 5\CC\tugas-akhir\docker-compose.scale.yml"
+$COMPOSE_FILE = "C:\Users\HP\Downloads\tugas-akhir CC\docker-compose.scale.yml"
 $SERVICE      = "api"
+$PROJECT_NAME = "tugas-akhircc"
 $MIN_REPLICAS = 1
 $MAX_REPLICAS = 10
-$CPU_HIGH     = 50   # scale UP jika CPU rata-rata > 50%
-$CPU_LOW      = 20   # scale DOWN jika CPU rata-rata < 20%
-$CHECK_INTERVAL = 5  # cek setiap 5 detik
+$CPU_HIGH     = 5    # scale UP jika CPU > 5% (mudah trigger untuk demo)
+$CPU_LOW      = 2    # scale DOWN jika CPU < 2%
+$CHECK_INTERVAL = 5
 
 function Get-CurrentReplicas {
-    $count = docker compose -f $COMPOSE_FILE ps $SERVICE --status running -q 2>$null | Measure-Object -Line
+    $count = docker compose -p $PROJECT_NAME -f $COMPOSE_FILE ps $SERVICE --status running -q 2>$null | Measure-Object -Line
     return [int]$count.Lines
 }
 
 function Get-AvgCPU {
-    $containers = docker compose -f $COMPOSE_FILE ps $SERVICE --status running -q 2>$null
+    $containers = docker compose -p $PROJECT_NAME -f $COMPOSE_FILE ps $SERVICE --status running -q 2>$null
     if (-not $containers) { return 0 }
     
     $cpuValues = @()
@@ -53,12 +54,12 @@ while ($true) {
     if ($cpu -gt $CPU_HIGH -and $current -lt $MAX_REPLICAS) {
         $new = [math]::Min($current + 2, $MAX_REPLICAS)
         Write-Host "  [SCALE UP] CPU tinggi ($cpu% > $CPU_HIGH%) -> Scale UP: $current -> $new replika" -ForegroundColor Green
-        docker compose -f $COMPOSE_FILE up -d --scale api=$new 2>$null
+        docker compose -p $PROJECT_NAME -f $COMPOSE_FILE up -d --scale api=$new 2>$null
     }
     elseif ($cpu -lt $CPU_LOW -and $current -gt $MIN_REPLICAS) {
         $new = [math]::Max($current - 1, $MIN_REPLICAS)
         Write-Host "  [SCALE DOWN] CPU rendah ($cpu% < $CPU_LOW%) -> Scale DOWN: $current -> $new replika" -ForegroundColor Yellow
-        docker compose -f $COMPOSE_FILE up -d --scale api=$new 2>$null
+        docker compose -p $PROJECT_NAME -f $COMPOSE_FILE up -d --scale api=$new 2>$null
     }
     else {
         Write-Host "  [STABIL] Tidak ada perubahan" -ForegroundColor Gray

@@ -1,0 +1,116 @@
+# =====================================================================
+# PC2 — BACKUP (jalankan di Laptop B)
+#
+# WAJIB: ganti PC1_IP dengan IP Wi-Fi Laptop A sebelum menjalankan
+# Contoh: PC1_IP=192.168.1.10
+#
+# Jalankan:
+#   $env:PC1_IP="20.5.26.22"; docker compose -f docker-compose.pc2.yml up -d --build
+#
+# Cek replikasi (dari Laptop A):
+#   docker exec sehatkini-db-primary psql -U postgres -d sehatkini \
+#     -c "SELECT client_addr, state FROM pg_stat_replication;"
+#
+# Test API PC2:
+#   curl http://localhost:3003/health
+# =====================================================================
+
+name: sehatkini-pc2
+
+services:
+
+  # ── API PC2: baca dari replica lokal, tulis ke primary PC1 via LAN ──
+  api:
+    build: ./api
+    container_name: sk-pc2-api
+    ports:
+      - "3003:3000"
+    environment:
+      # Tulis ke PC1 primary via LAN
+      DATABASE_URL: postgres://postgres:postgres@${PC1_IP:-20.5.26.22}:5434/sehatkini
+      # Baca dari replica lokal PC2
+      DATABASE_REPLICA_URL: postgres://postgres:postgres@db-replica:5432/sehatkini
+      JWT_SECRET: sehatkini-replica-demo-secret    # HARUS SAMA dengan PC1
+      REDIS_URL: redis://redis:6379
+      CACHE_TTL_SEC: 60
+    depends_on:
+      db-replica: { condition: service_healthy }
+      redis:      { condition: service_healthy }
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    networks: [pc2-net]
+
+  # ── Redis PC2 (lokal, tidak perlu konek ke PC1) ──────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: sk-pc2-redis
+    command: redis-server --maxmemory 48mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 64M
+    networks: [pc2-net]
+
+  # ── DB Replica: streaming WAL dari PC1 primary ───────────────────
+  db-replica:
+    image: postgres:16
+    container_name: sk-pc2-db-replica
+    environment:
+      POSTGRES_PASSWORD: postgres
+      PGPASSWORD:        replikasi_rahasia
+      PGDATA:            /var/lib/postgresql/data/pgdata
+    ports:
+      - "5435:5432"
+    volumes:
+      - dbdata_pc2:/var/lib/postgresql/data
+    entrypoint:
+      - bash
+      - -c
+      - |
+        PC1_HOST="${PC1_IP:-20.5.26.22}"
+        echo "[pc2-replica] Menunggu Primary PC1 ($PC1_HOST:5434)..."
+        until pg_isready -h "$PC1_HOST" -p 5434 -U postgres 2>/dev/null; do
+          sleep 3
+        done
+        echo "[pc2-replica] Primary siap. Mulai pg_basebackup..."
+        if [ ! -f "$PGDATA/PG_VERSION" ]; then
+          PGPASSWORD=replikasi_rahasia pg_basebackup \
+            -h "$PC1_HOST" -p 5434 -U replikator \
+            -D "$PGDATA" -R -P --wal-method=stream
+          echo "[pc2-replica] Basebackup selesai!"
+        else
+          echo "[pc2-replica] Data sudah ada, lanjut sebagai standby."
+        fi
+        exec docker-entrypoint.sh postgres \
+          -c hot_standby=on \
+          -c listen_addresses='*' \
+          -c wal_receiver_status_interval=5s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 30
+      start_period: 90s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 320M
+    networks: [pc2-net]
+
+networks:
+  pc2-net:
+    driver: bridge
+
+volumes:
+  dbdata_pc2:
